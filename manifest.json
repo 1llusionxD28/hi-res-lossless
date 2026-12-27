@@ -1,0 +1,135 @@
+{
+  "id": "com.ullujan.multisource",
+  "name": "Hi-res Lossless",
+  "version": "4.2.9",
+  "versionCode": 40213,
+  "apiVersion": 1,
+  "author": "Ullujan @1llusionxD",
+  "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
+  "category": "playback",
+  "tags": [
+    "netease",
+    "qobuz",
+    "hi-res",
+    "lossless",
+    "flac",
+    "lyrics",
+    "streaming"
+  ],
+  "main": "main.js",
+  "icon": "icon.png",
+  "homepage": "https://github.com/itenai/qbz-api",
+  "whatsNew": "v4.2.9 (reliability & Hi-Res update): Adds per-host adaptive circuit breaker so slow/flapping qbz-api or NetEase hosts never stall playback or trigger =network drops, parallel alternate Hi-Res retries (fixes SampleRestricted/FormatRestricted releases like Sparks & Blinding Lights), NetEase alt lossless retries before MP3 fallback, exact-match soft duration tolerance (fixes 5-8s catalog differences like Sadderdaze & Apna Bana Le), and faster lyrics budget.",
+  "actions": [
+    {
+      "name": "lyrics.provide",
+      "why": "Provides synced and plain lyrics from NetEase and Qobuz"
+    },
+    {
+      "name": "audio.source",
+      "why": "Streams audio from NetEase and Qobuz"
+    },
+    {
+      "name": "download.source",
+      "why": "Downloads audio from NetEase and Qobuz"
+    },
+    {
+      "name": "settings.page",
+      "why": "Configure source order, quality, and optional account token"
+    },
+    {
+      "name": "network",
+      "hosts": [
+        "qbz-api.fly.dev",
+        "www.qobuz.com",
+        "*.qobuz.com",
+        "music.163.com",
+        "*.music.163.com",
+        "api.qijieya.cn",
+        "api.injahow.cn",
+        "*.music.126.net"
+      ],
+      "why": "Talks to NetEase, Meting, qbz-api, and Qobuz"
+    }
+  ],
+  "settings": [
+    {
+      "key": "sourcePriority",
+      "type": "text",
+      "label": "Source order",
+      "description": "Comma-separated: netease, qobuz. Used as the primary order and tie-breaker when both offer the same quality tier.",
+      "default": "netease,qobuz"
+    },
+    {
+      "key": "prefer24Bit",
+      "type": "toggle",
+      "label": "Prefer 24-bit Hi-Res first",
+      "description": "When Hi-Res or 24-bit is selected, pick 24-bit Hi-Res from whichever source has it; ties go to your first source (NetEase).",
+      "default": true
+    },
+    {
+      "key": "netease",
+      "type": "toggle",
+      "label": "Use NetEase",
+      "description": "Zero-config NetEase Hi-Res/lossless/320 kbps through public Meting instances.",
+      "default": true
+    },
+    {
+      "key": "qobuzEnabled",
+      "type": "toggle",
+      "label": "Use Qobuz",
+      "description": "Zero-config Qobuz through qbz-api, or directly with your own account token below.",
+      "default": true
+    },
+    {
+      "key": "quality",
+      "type": "choice",
+      "label": "Streaming quality",
+      "options": [
+        "Hi-Res (27)",
+        "24-bit (7)",
+        "CD (6)",
+        "MP3 (5)"
+      ],
+      "default": "Hi-Res (27)",
+      "section": "playback",
+      "role": "quality",
+      "perNetwork": true
+    },
+    {
+      "key": "dlQuality",
+      "type": "choice",
+      "label": "Download quality",
+      "options": [
+        "Hi-Res (27)",
+        "24-bit (7)",
+        "CD (6)",
+        "MP3 (5)"
+      ],
+      "default": "Hi-Res (27)",
+      "section": "downloads",
+      "role": "quality"
+    },
+    {
+      "key": "accountToken",
+      "type": "secret",
+      "label": "Qobuz account token (optional)",
+      "description": "Your Qobuz user_auth_token. When set, streaming and downloads go straight to Qobuz; leave empty to use qbz-api.",
+      "default": ""
+    },
+    {
+      "key": "accountAppId",
+      "type": "text",
+      "label": "Qobuz App ID (optional)",
+      "description": "Defaults to the public app ID 712109809 bundled with lossless-flac-myspoti.",
+      "default": ""
+    },
+    {
+      "key": "accountAppSecret",
+      "type": "secret",
+      "label": "Qobuz App Secret (optional)",
+      "description": "Defaults to the public app secret bundled with lossless-flac-myspoti.",
+      "default": ""
+    }
+  ]
+}

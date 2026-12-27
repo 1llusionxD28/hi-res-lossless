@@ -1,0 +1,44 @@
+# Hi-res Lossless
+
+Fast **NetEase-first** and **Qobuz fallback** audio, download, and synced lyrics extension for **Revera / Orpheon** (`myspoti` API v1).
+
+- **Extension ID:** `com.ullujan.multisource`
+- **Version:** `4.2.9` (`versionCode: 40213`)
+- **Author:** Ullujan `@1llusionxD`
+
+## Features
+
+- **NetEase primary, Qobuz fallback** (`sourcePriority: "netease,qobuz"`), customizable in settings.
+- **24-bit Hi-Res lossless first** (`Hi-Res (27)` default), automatically falling back to **16-bit FLAC**, then **320 kbps MP3** if needed.
+- **True Hi-Res candidate ranking:** detects NetEase `hr` / `hires` / `jymaster` / `sky` and 24-bit FLACs stored under `sq` (`br >= 1.25 Mbps`), plus Qobuz `hires_streamable` / `maximum_bit_depth`, even under Android OkHttp UTF-8 decoding.
+- **Parallel search & smart resolve:** uses `myspoti.http.all` for concurrent search and stream resolution, skips the lower-tier source when both hosts are healthy and one offers 24-bit, and sends `Range: bytes=0-2047` on Meting probes so redirects never download full FLAC files.
+- **Parallel alternate retries:** retries alternate Qobuz Hi-Res releases on `SampleRestrictedByRightHolders` / `FormatRestrictedByFormatAvailability`, and alternate NetEase lossless editions before dropping to MP3.
+- **Adaptive per-host circuit breaker:** caps timeouts on degraded hosts and pauses a host for 45 s after 2 consecutive timeouts / `5xx` errors (when the other source is enabled), recovering automatically on the next healthy response.
+- **Version & duration matching:** strips soundtrack/featured/remaster clutter in queries, penalizes unintended Live/Remix/8-bit/Lofi mismatches, and allows a lower-priority 5–8 s tolerance for exact studio matches.
+- **Synced lyrics:** NetEase and Qobuz lyrics with a lean `4.5 s` budget.
+
+## Files
+
+- `manifest.json` — Orpheon/Revera extension manifest
+- `main.js` — strict ES5 extension script
+- `icon.png` — extension icon
+
+## Settings
+
+| Setting | Default | Notes |
+|---|---|---|
+| Source order | `netease,qobuz` | Primary order and tie-breaker within the same quality tier |
+| Prefer 24-bit Hi-Res first | `true` | Picks 24-bit Hi-Res from whichever source has it |
+| Use NetEase | `true` | Zero-config NetEase via public Meting instances |
+| Use Qobuz | `true` | Zero-config Qobuz via `qbz-api`, or direct with your own account token |
+| Streaming quality | `Hi-Res (27)` | Per-network (`Hi-Res (27)`, `24-bit (7)`, `CD (6)`, `MP3 (5)`) |
+| Download quality | `Hi-Res (27)` | Quality preference for downloads |
+| Qobuz account token (optional) | `""` | Direct Qobuz API mode when provided |
+
+## Packaging
+
+Zip the root files directly (no enclosing folder) and install the `.zip` in Revera / Orpheon:
+
+```bash
+zip -9 Hi-res-Lossless-4.2.9.zip manifest.json main.js icon.png
+```
