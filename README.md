@@ -3,19 +3,19 @@
 Fast **NetEase-first** and **Qobuz fallback** audio, download, and synced lyrics extension for **Revera / Orpheon** (`myspoti` API v1).
 
 - **Extension ID:** `com.ullujan.multisource`
-- **Version:** `4.2.9` (`versionCode: 40214`)
+- **Version:** `4.3.0` (`versionCode: 40300`)
 - **Author:** Ullujan `@1llusionxD`
 
 ## Features
 
 - **NetEase primary, Qobuz fallback** (`sourcePriority: "netease,qobuz"`), customizable in settings.
+- **Strict original-track accuracy before Hi-Res:** rejects wrong-artist covers, tribute/karaoke albums, instrumental/string-quartet/lofi/slowed/sped-up/bass-boosted/8D spam, and unintended re-recordings (e.g., *Taylor's Version* vs original) before ranking Hi-Res tiers.
+- **Smart alternate-ISRC Hi-Res master matching:** unlocks genuine 24-bit Hi-Res remasters that carry different ISRCs from 16-bit CD releases (e.g., Chase Atlantic *Consume*, *Swim*, *Into It*) while keeping strict title, artist, album, and duration verification.
 - **24-bit Hi-Res lossless first** (`Hi-Res (27)` default), automatically falling back to **16-bit FLAC**, then **320 kbps MP3** if needed.
-- **True Hi-Res candidate ranking:** detects NetEase `hr` / `hires` / `jymaster` / `sky` and 24-bit FLACs stored under `sq` (`br >= 1.25 Mbps`), plus Qobuz `hires_streamable` / `maximum_bit_depth`, even under Android OkHttp UTF-8 decoding.
-- **Parallel search & smart resolve:** uses `myspoti.http.all` for concurrent search and stream resolution, skips the lower-tier source when both hosts are healthy and one offers 24-bit, and sends `Range: bytes=0-2047` on Meting probes so redirects never download full FLAC files.
-- **Parallel alternate retries:** retries alternate Qobuz Hi-Res releases on `SampleRestrictedByRightHolders` / `FormatRestrictedByFormatAvailability`, and alternate NetEase lossless editions before dropping to MP3.
-- **Gentle per-host degradation (no timeout lockouts):** after 2 consecutive timeouts / `5xx` errors, gently caps timeouts (`2.5 s` search / `3.2 s` resolve) and keeps both sources in parallel for 30 s without locking out any host; HTTP `429` cools down only the offending host.
-- **Version & duration matching:** strips soundtrack/featured/remaster clutter in queries, penalizes unintended Live/Remix/8-bit/Lofi mismatches, and allows a lower-priority 5–8 s tolerance for exact studio matches.
-- **Synced lyrics:** NetEase and Qobuz lyrics with a `6 s` budget.
+- **Sub-4.6 s interactive budget + 90 s resolved-stream cache:** completes cleanly under Revera's 5 s hook timeout to prevent "no song found" glitches and `set aside: network` bans; caches clean/Hi-Res resolutions for instant duplicate-call and replay starts.
+- **Anti-deadlock single-source bypass:** if one source fails to connect (e.g. IPv6-blackholed `music.163.com` on Reliance Jio India), bypasses it briefly for both audio and lyrics *only while the other source is reachable* — never locks out both sources.
+- **Parallel search & alternate retries:** searches Qobuz (`limit=25`) and NetEase (`limit=20`) concurrently via `myspoti.http.all`, sends `Range: bytes=0-2047` on Meting probes, retries up to 3 Qobuz Hi-Res alternates in parallel on restrictions, and retries NetEase lossless alternates before dropping to MP3.
+- **Fast, non-blocking lyrics:** NetEase and Qobuz lyrics with a `3 s` budget and instant reuse of cached tracks.
 
 ## Files
 

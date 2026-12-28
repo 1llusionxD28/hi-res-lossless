@@ -1,8 +1,8 @@
 {
   "id": "com.ullujan.multisource",
   "name": "Hi-res Lossless",
-  "version": "4.2.9",
-  "versionCode": 40214,
+  "version": "4.3.0",
+  "versionCode": 40300,
   "apiVersion": 1,
   "author": "Ullujan @1llusionxD",
   "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -19,7 +19,7 @@
   "main": "main.js",
   "icon": "icon.png",
   "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-  "whatsNew": "v4.2.9 (hotfix): Removed the 2-strike host lockout that stopped playback after transient timeouts, raised real-world search/Meting timeouts (fixes premature timeouts on api.qijieya.cn and India latency), capped hanging injahow TLS handshakes at 2.2s, hardened hasOwnProperty calls for Rhino, and kept full 24-bit Hi-Res ranking and parallel alternate retries.",
+  "whatsNew": "v4.3.0: Fixes wrong-artist covers & karaoke picks (strict artist, album & edition matching before Hi-Res), recovers 24-bit Hi-Res masters with alternate ISRCs (e.g. Chase Atlantic Consume/Swim/Into It), keeps interactive playback strictly under Revera's 5s timeout with a 90s resolved-stream cache to stop 'no song found' glitches, bypasses unreachable NetEase/Qobuz only when the other source is healthy (fixes Jio India IPv6 hangs), widens search limits, retries up to 3 Qobuz Hi-Res alternates in parallel, and speeds up lyrics.",
   "actions": [
     {
       "name": "lyrics.provide",

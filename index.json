@@ -5,8 +5,8 @@
     {
       "id": "com.ullujan.multisource",
       "name": "Hi-res Lossless",
-      "version": "4.2.9",
-      "versionCode": 40214,
+      "version": "4.3.0",
+      "versionCode": 40300,
       "apiVersion": 1,
       "author": "Ullujan @1llusionxD",
       "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -53,11 +53,11 @@
         }
       ],
       "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-      "changelog": "v4.2.9 (hotfix): Removed the 2-strike host lockout that stopped playback after transient timeouts, raised real-world search/Meting timeouts (fixes premature timeouts on api.qijieya.cn and India latency), capped hanging injahow TLS handshakes at 2.2s, hardened hasOwnProperty calls for Rhino, and kept full 24-bit Hi-Res ranking and parallel alternate retries.",
+      "changelog": "v4.3.0: Fixes wrong-artist covers & karaoke picks (strict artist, album & edition matching before Hi-Res), recovers 24-bit Hi-Res masters with alternate ISRCs (e.g. Chase Atlantic Consume/Swim/Into It), keeps interactive playback strictly under Revera's 5s timeout with a 90s resolved-stream cache to stop 'no song found' glitches, bypasses unreachable NetEase/Qobuz only when the other source is healthy (fixes Jio India IPv6 hangs), widens search limits, retries up to 3 Qobuz Hi-Res alternates in parallel, and speeds up lyrics.",
       "repo": "1llusionxD28/hi-res-lossless",
-      "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.2.9/extension.zip",
-      "sha256": "05e238b9484b185bd5f12652352176dfdd359c4c21c74317e47e010774cbb8e0",
-      "size": 30332,
+      "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.3.0/extension.zip",
+      "sha256": "3f26668d04b348e45550cf678dcc93f19e41796a11b94c74e360f916cc38eb33",
+      "size": 33507,
       "icon_url": "https://raw.githubusercontent.com/1llusionxD28/hi-res-lossless/main/icon.png",
       "updated_at": "2026-12-28"
     }
