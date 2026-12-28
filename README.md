@@ -35,10 +35,22 @@ Fast **NetEase-first** and **Qobuz fallback** audio, download, and synced lyrics
 | Download quality | `Hi-Res (27)` | Quality preference for downloads |
 | Qobuz account token (optional) | `""` | Direct Qobuz API mode when provided |
 
+## Install & Auto-Updates in Revera / Orpheon
+
+To install and receive future updates directly in the app:
+
+- **Store repository URL (`index.json`):** open **Settings → Extensions → Store**, add this URL, and install/update **Hi-res Lossless**:
+  ```
+  https://raw.githubusercontent.com/1llusionxD28/hi-res-lossless/main/index.json
+  ```
+- **GitHub repository URL:** you can also paste `https://github.com/1llusionxD28/hi-res-lossless` directly in **Settings → Extensions** (tagged with `myspoti-extension`, with `extension.zip` attached to GitHub Releases).
+
 ## Packaging
 
-Zip the root files directly (no enclosing folder) and install the `.zip` in Revera / Orpheon:
+Build a deterministic `extension.zip` (same layout as `myspoti-ext pack`):
 
 ```bash
-zip -9 Hi-res-Lossless-4.2.9.zip manifest.json main.js icon.png
+python3 scripts/pack.py extension.zip
 ```
+
+Pushing a `vX.Y.Z` tag matching `manifest.json`'s `version` automatically builds `extension.zip` and attaches it to a GitHub Release via `.github/workflows/release.yml`.

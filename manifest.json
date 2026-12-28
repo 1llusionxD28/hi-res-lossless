@@ -18,7 +18,7 @@
   ],
   "main": "main.js",
   "icon": "icon.png",
-  "homepage": "https://github.com/itenai/qbz-api",
+  "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
   "whatsNew": "v4.2.9 (hotfix): Removed the 2-strike host lockout that stopped playback after transient timeouts, raised real-world search/Meting timeouts (fixes premature timeouts on api.qijieya.cn and India latency), capped hanging injahow TLS handshakes at 2.2s, hardened hasOwnProperty calls for Rhino, and kept full 24-bit Hi-Res ranking and parallel alternate retries.",
   "actions": [
     {

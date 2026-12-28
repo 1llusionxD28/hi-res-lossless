@@ -1,0 +1,65 @@
+{
+  "format": 1,
+  "name": "Hi-res Lossless",
+  "extensions": [
+    {
+      "id": "com.ullujan.multisource",
+      "name": "Hi-res Lossless",
+      "version": "4.2.9",
+      "versionCode": 40214,
+      "apiVersion": 1,
+      "author": "Ullujan @1llusionxD",
+      "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
+      "category": "playback",
+      "tags": [
+        "netease",
+        "qobuz",
+        "hi-res",
+        "lossless",
+        "flac",
+        "lyrics",
+        "streaming"
+      ],
+      "actions": [
+        {
+          "name": "lyrics.provide",
+          "why": "Provides synced and plain lyrics from NetEase and Qobuz"
+        },
+        {
+          "name": "audio.source",
+          "why": "Streams audio from NetEase and Qobuz"
+        },
+        {
+          "name": "download.source",
+          "why": "Downloads audio from NetEase and Qobuz"
+        },
+        {
+          "name": "settings.page",
+          "why": "Configure source order, quality, and optional account token"
+        },
+        {
+          "name": "network",
+          "hosts": [
+            "qbz-api.fly.dev",
+            "www.qobuz.com",
+            "*.qobuz.com",
+            "music.163.com",
+            "*.music.163.com",
+            "api.qijieya.cn",
+            "api.injahow.cn",
+            "*.music.126.net"
+          ],
+          "why": "Talks to NetEase, Meting, qbz-api, and Qobuz"
+        }
+      ],
+      "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
+      "changelog": "v4.2.9 (hotfix): Removed the 2-strike host lockout that stopped playback after transient timeouts, raised real-world search/Meting timeouts (fixes premature timeouts on api.qijieya.cn and India latency), capped hanging injahow TLS handshakes at 2.2s, hardened hasOwnProperty calls for Rhino, and kept full 24-bit Hi-Res ranking and parallel alternate retries.",
+      "repo": "1llusionxD28/hi-res-lossless",
+      "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.2.9/extension.zip",
+      "sha256": "05e238b9484b185bd5f12652352176dfdd359c4c21c74317e47e010774cbb8e0",
+      "size": 30332,
+      "icon_url": "https://raw.githubusercontent.com/1llusionxD28/hi-res-lossless/main/icon.png",
+      "updated_at": "2026-12-28"
+    }
+  ]
+}
