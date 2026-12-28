@@ -1,8 +1,8 @@
 {
   "id": "com.ullujan.multisource",
   "name": "Hi-res Lossless",
-  "version": "4.3.0",
-  "versionCode": 40300,
+  "version": "4.3.1",
+  "versionCode": 40301,
   "apiVersion": 1,
   "author": "Ullujan @1llusionxD",
   "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -19,7 +19,7 @@
   "main": "main.js",
   "icon": "icon.png",
   "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-  "whatsNew": "v4.3.0: Fixes wrong-artist covers & karaoke picks (strict artist, album & edition matching before Hi-Res), recovers 24-bit Hi-Res masters with alternate ISRCs (e.g. Chase Atlantic Consume/Swim/Into It), keeps interactive playback strictly under Revera's 5s timeout with a 90s resolved-stream cache to stop 'no song found' glitches, bypasses unreachable NetEase/Qobuz only when the other source is healthy (fixes Jio India IPv6 hangs), widens search limits, retries up to 3 Qobuz Hi-Res alternates in parallel, and speeds up lyrics.",
+  "whatsNew": "v4.3.1: Tighter cover/remix/stealth-live filtering (blocks 'Live at...' albums, Re-Mixers, and Composer-only credit matches; fixes 'Play With Fire' false album rejection), Unicode accent & symbol folding (Beyonce, Royksopp, A$AP, Simon & Garfunkel, Tyler The Creator), broader parallel niche search (retries timed-out primary query, album+title, ASCII fold, clean title, and faster album fallback with up to 15s exact-album tolerance), parallel alternate resolution in Round 3, and snappier 2.2s dual Round 2 timeout.",
   "actions": [
     {
       "name": "lyrics.provide",

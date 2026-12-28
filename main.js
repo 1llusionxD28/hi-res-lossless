@@ -1,8 +1,9 @@
 // =====================================================================
-// Hi-res Lossless v4.3.0 extension for Revera/Orpheon
+// Hi-res Lossless v4.3.1 extension for Revera/Orpheon
 //   - Primary: NetEase (zero-config Meting br=2000 FLAC / 999 / 320)
 //   - Fallback: Qobuz  (zero-config qbz-api, or optional accountToken)
 //   - Strict original-artist, album & edition accuracy before Hi-Res
+//   - Unicode/accent-folded broad niche search + album fallback
 //   - Smart ISRC master handling (keeps 24-bit Hi-Res remasters)
 //   - Sub-4.6s interactive budget (never hits Revera's 5s hook kill)
 //   - Single-source unreachable bypass (never locks out both sources)
@@ -432,14 +433,47 @@ function fetchBodies(urls, timeoutMs) {
 // ---------------------------------------------------------------------
 // Matching, normalization, caching & LRC parsing
 // ---------------------------------------------------------------------
+var FOLD_MAP = {
+  'à':'a','á':'a','â':'a','ã':'a','ä':'a','å':'a','ā':'a','ă':'a','ą':'a',
+  'ç':'c','ć':'c','č':'c','ď':'d','đ':'d',
+  'è':'e','é':'e','ê':'e','ë':'e','ē':'e','ĕ':'e','ė':'e','ę':'e','ě':'e',
+  'ğ':'g','ġ':'g','ì':'i','í':'i','î':'i','ï':'i','ĩ':'i','ī':'i','į':'i','ı':'i',
+  'ñ':'n','ń':'n','ň':'n',
+  'ò':'o','ó':'o','ô':'o','õ':'o','ö':'o','ø':'o','ō':'o','ő':'o',
+  'ŕ':'r','ř':'r','ś':'s','ş':'s','š':'s','ș':'s',
+  'ť':'t','ț':'t','ù':'u','ú':'u','û':'u','ü':'u','ũ':'u','ū':'u','ů':'u','ű':'u','ų':'u',
+  'ý':'y','ÿ':'y','ź':'z','ż':'z','ž':'z',
+  'ß':'ss','æ':'ae','œ':'oe','ł':'l'
+};
+
+function asciiFold(value) {
+  var s = String(value === null || value === undefined ? '' : value);
+  var out = '';
+  for (var i = 0; i < s.length; i++) {
+    var ch = s.charAt(i);
+    var lo = ch.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(FOLD_MAP, lo)) {
+      var rep = FOLD_MAP[lo];
+      out += (ch !== lo && rep.length === 1) ? rep.toUpperCase() : rep;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 function normText(value) {
-  return String(value === null || value === undefined ? '' : value)
-    .toLowerCase().replace(PUNCT, '');
+  return asciiFold(value)
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/\$/g, 's')
+    .replace(/\bpt\.?\s*(\d+)/g, 'part$1')
+    .replace(PUNCT, '');
 }
 
 function tokens(value) {
   var parts = String(value === null || value === undefined ? '' : value)
-    .toLowerCase().split(/[,/&;]|\bfeat\.?|\bft\.?/);
+    .toLowerCase().split(/[,/&;]|\bfeat\.?|\bft\.?|\band\b/);
   var out = [];
   for (var i = 0; i < parts.length; i++) {
     var n = normText(parts[i]);
@@ -467,18 +501,19 @@ function isrcConflict(track, candidate) {
             !sameIsrc(track.isrc, candidate.isrc));
 }
 
-var VERSION_MISMATCH_RE = /\b(?:live|remix|rmx|rework|lofi|lo[\s\-]?fi|slowed|reverb|sped\s*up|speed\s*up|nightcore|8[\s\-]?bit|8d(?:\s*audio)?|bass\s*boost(?:ed)?|instrumental|karaokey?|acoustic|cover|tribute|flip|mashup|demo|commentary|unplugged|a\s*cappella|acapella|ringtone|emulation|parody|dance\s*mix|club\s*mix|dub\s*mix|extended\s*mix|bootleg|orchestral|symphonic|choir|medley|bossa\s*nova|string\s*quartet|music\s*box|lullaby|babies\s*go|rendition|made\s*famous\s*by|originally\s*(?:performed|by)|in\s*the\s*style\s*of|piano\s*(?:cover|version|instrumental|rendition)|guitar\s*(?:cover|version)|violin\s*(?:cover|version)|cello\s*(?:cover|version)|vocal\s*version|phonk|triple\s*layered|performed\s*by|style\s*of)\b|翻自|翻唱|伴奏|纯音乐|降调|升调|慢摇/gi;
-var ALBUM_MISMATCH_RE = /\b(?:karaokey?|tribute|lullaby|renditions?|babies\s*go|in\s*the\s*style\s*of|originally\s*(?:performed|by)|made\s*famous|string\s*quartet|piano\s*(?:cover|covers|dreamers|tribute|instrumentals?|versions?)|acoustic\s*covers?|lofi\s*covers?|lo[\s\-]?fi\s*(?:covers?|instrumentals?|beats?)|instrumental\s*covers?|popular\s*covers?|cover\s+of|performs|backing\s*track|exercise\s*for)\b|\b(?:play|plays)\s+[a-z]{3,}|\(\s*cover\b|翻自|翻唱|伴奏/gi;
-var ARTIST_MISMATCH_RE = /\b(?:karaokey?|tribute|piano\s*(?:covers?|dreamers|tribute|players?)|string\s*quartet|symphony\s*orchestra|rockabye|babies\s*go|lullaby|slowed\s*\+|sped\s*up|nightcore|bass\s*boost(?:ed)?|lofi\s*fruits|8d\s*audio|bossa\s*nova\s*vine|no\/vox)\b/gi;
-var EDITION_DIFF_RE = /\b(?:taylor'?s\s+version|from\s+the\s+vault|2:00\s*am\s*version|new\s+mix|alt(?:ernative)?\s+version|vip\s+mix|radio\s+edit|clean\s+version|extended\s+version|special\s+edition|bonus\s+track)\b/gi;
+var VERSION_MISMATCH_RE = /\b(?:live|remix|rmx|re[\s\-]?mixer|rework|lofi|lo[\s\-]?fi|slowed|reverb|sped\s*up|speed\s*up|nightcore|daycore|8[\s\-]?bit|8d(?:\s*audio)?|bass\s*boost(?:ed)?|instrumental|karaokey?|acoustic|cover|tribute|flip|mashup|demo|commentary|unplugged|a\s*cappella|acapella|ringtone|emulation|parody|dance\s*mix|club\s*mix|dub\s*mix|extended\s*mix|bootleg|orchestral|symphonic|choir|medley|bossa\s*nova|string\s*quartet|music\s*box|lullaby|babies\s*go|rendition|made\s*famous\s*by|originally\s*(?:performed|by)|in\s*the\s*style\s*of|piano\s*(?:cover|version|instrumental|rendition)|guitar\s*(?:cover|version)|violin\s*(?:cover|version)|cello\s*(?:cover|version)|vocal\s*version|phonk|triple\s*layered|performed\s*by|style\s*of|stripped|reimagined|tiny\s*desk|spotify\s*singles|colors\s*show|bbc\s*session|sing[\s\-]?along|chipmunk)\b|翻自|翻唱|伴奏|纯音乐|降调|升调|慢摇/gi;
+var ALBUM_MISMATCH_RE = /\b(?:karaokey?|tribute|lullaby|renditions?|babies\s*go|in\s*the\s*style\s*of|originally\s*(?:performed|by)|made\s*famous|string\s*quartet|piano\s*(?:cover|covers|dreamers|tribute|instrumentals?|versions?)|acoustic\s*covers?|lofi\s*covers?|lo[\s\-]?fi\s*(?:covers?|instrumentals?|beats?)|instrumental\s*covers?|popular\s*covers?|cover\s+of|performs|backing\s*track|exercise\s*for|ministry\s+of\s+sound|live\s+(?:at|in|from|on|sessions?|album|concert|recording)|unplugged|tiny\s*desk|bbc\s+session|spotify\s+singles|colors\s+show)\b|\b(?:dreamers|players?|band|quartet|orchestra|ensemble|trio|duo|piano|guitar|violin|cello|choir|kids|babies|singers?|symphony|allstars)\s+(?:play|plays|perform|performs)\b|\(\s*cover\b|翻自|翻唱|伴奏/gi;
+var ARTIST_MISMATCH_RE = /\b(?:karaokey?|tribute|piano\s*(?:covers?|dreamers|tribute|players?)|string\s*quartet|symphony\s*orchestra|rockabye|babies\s*go|lullaby|slowed\s*\+|sped\s*up|nightcore|daycore|bass\s*boost(?:ed)?|lofi\s*fruits|8d\s*audio|bossa\s*nova\s*vine|no\/vox)\b/gi;
+var EDITION_DIFF_RE = /\b(?:taylor'?s\s+version|from\s+the\s+vault|2:00\s*am\s*version|new\s+mix|alt(?:ernative)?\s+version|vip\s+mix|radio\s+edit|clean\s+version|extended\s+version|special\s+edition|bonus\s+track|rough\s+mix|re[\s\-]?recorded|mono\s+mix|remake|true\s+electric|single\s+edit)\b/gi;
 
 function cleanBaseTitle(title) {
   var s = String(title || '').trim();
-  // Strip featured credits, soundtrack "(From ...)" / "- From ...", and remaster/mix tags
+  // Strip featured credits, soundtrack "(From ...)" / "- From ...", and remaster/mix/release tags
   s = s.replace(/\s*[\(\[](?:feat|ft|with)\.?\s+[^\)\]]+[\)\]]/ig, '');
   s = s.replace(/\s*[\(\[]from\s+[^\)\]]+[\)\]]/ig, '');
   s = s.replace(/\s*[\(\[]original\s+(?:motion\s+picture\s+)?soundtrack[^\)\]]*[\)\]]/ig, '');
   s = s.replace(/\s*[\(\[](?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?[^\)\]]*[\)\]]/ig, '');
+  s = s.replace(/\s*[\(\[](?:explicit|clean|bonus\s+track|album\s+version|single\s+version|mono|stereo)[\)\]]/ig, '');
   s = s.replace(/\s*[\-\u2013\u2014]\s*(?:from\s+.+|(?:\d{4}\s+)?remaster(?:ed)?.*|\d{4}\s+mix|single\s+version|album\s+version|radio\s+edit|original\s+motion\s+picture\s+soundtrack.*)$/ig, '');
   s = s.replace(/\s+/g, ' ').trim();
   return s || String(title || '').trim();
@@ -514,8 +549,14 @@ function titleScore(wanted, found) {
   var ca = normText(cleanBaseTitle(wanted));
   var cb = normText(cleanBaseTitle(found));
   if (ca && cb && ca === cb && !hasVersionMismatch(wanted, found)) return 45;
-  if (a.length >= 4 && b.length >= 4 && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0)) return 25;
-  if (ca.length >= 4 && cb.length >= 4 && (ca.indexOf(cb) >= 0 || cb.indexOf(ca) >= 0)) return 20;
+  if (a.length >= 4 && b.length >= 4 && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0)) {
+    var r = Math.min(a.length, b.length) / Math.max(a.length, b.length);
+    return r >= 0.5 ? 25 : 15;
+  }
+  if (ca.length >= 4 && cb.length >= 4 && (ca.indexOf(cb) >= 0 || cb.indexOf(ca) >= 0)) {
+    var cr = Math.min(ca.length, cb.length) / Math.max(ca.length, cb.length);
+    return cr >= 0.5 ? 20 : 12;
+  }
   return 0;
 }
 
@@ -527,7 +568,9 @@ function matchArtistDetails(artist, candidate) {
   var primaryToks = tokens(primaryRaw);
   var primaryFull = normText(primaryRaw);
   if (primaryFull && primaryToks.indexOf(primaryFull) < 0) primaryToks.push(primaryFull);
-  var allToks = primaryToks.concat(tokens(candidate.performers));
+  // Use filtered artist-only credits when available (ignores Qobuz Composer/Producer/Re-Mixer roles)
+  var creditStr = candidate.artistCredits !== undefined ? candidate.artistCredits : candidate.performers;
+  var allToks = primaryToks.concat(tokens(creditStr));
   if (!wanted.length || !allToks.length) return { matched: false, exact: false, primary: false };
 
   var i, j, a, b;
@@ -580,7 +623,8 @@ function scoreCandidate(track, candidate, diffMs) {
   var titleMismatch = hasVersionMismatch(track.title, candidate.title);
   var albumMismatch = hasPatternMismatch(ALBUM_MISMATCH_RE, (track.title || '') + ' ' + (track.album || ''), foundAlbumRaw);
   var artistMismatch = hasPatternMismatch(ARTIST_MISMATCH_RE, (track.title || '') + ' ' + artistStr, primaryRaw);
-  var mismatch = titleMismatch || albumMismatch || artistMismatch;
+  var remixMismatch = !!candidate.isRemixer && !hasVersionMismatch('remix', track.title) && !/remix|rework|flip/i.test(track.title || '');
+  var mismatch = titleMismatch || albumMismatch || artistMismatch || remixMismatch;
   var editionDiff = hasPatternMismatch(EDITION_DIFF_RE, track.title || '', candidate.title || '');
 
   var score = ts + (ad.exact ? 35 : (as ? 22 : 0)) + (ad.primary ? 5 : 0) - (mismatch ? 80 : 0) - (editionDiff ? 18 : 0);
@@ -597,6 +641,7 @@ function scoreCandidate(track, candidate, diffMs) {
   }
 
   var soft = false;
+  var verySoft = false;
   if (diffMs !== null) {
     if (diffMs <= 1000) score += 40;
     else if (diffMs <= 2000) score += 28;
@@ -606,13 +651,18 @@ function scoreCandidate(track, candidate, diffMs) {
       // Handles 5-8s trailing-silence / catalog differences (e.g. Sadderdaze 245s vs 250.8s)
       score -= 10;
       soft = true;
+    } else if (diffMs <= 15000 && exactBaseTitle && ad.exact && albumMatch && !mismatch && !editionDiff) {
+      // Niche/indie masters with 8-15s intro/outro differences when title+artist+album all match
+      score -= 20;
+      soft = true;
+      verySoft = true;
     } else score -= 60;
   }
 
   // HARD ACCURACY RULE: when the source track specifies an artist, NEVER let a wrong-artist
-  // cover/tribute/karaoke recording qualify (even in 24-bit Hi-Res!).
+  // cover/tribute/karaoke/stealth-live/remix recording qualify (even in 24-bit Hi-Res!).
   var artistOk = !hasWantedArtist || as;
-  var ok = artistOk && !albumMismatch && !artistMismatch && score >= 55 &&
+  var ok = artistOk && !albumMismatch && !artistMismatch && !remixMismatch && score >= 55 &&
     (ts > 0 || (as && diffMs !== null && diffMs <= 1500));
   return {
     score: score,
@@ -627,7 +677,8 @@ function scoreCandidate(track, candidate, diffMs) {
     as: as,
     exactArtist: ad.exact,
     primaryArtist: ad.primary,
-    soft: soft
+    soft: soft,
+    verySoft: verySoft
   };
 }
 
@@ -643,7 +694,7 @@ function pickBestTracks(track, items, preferHiRes) {
     var diff = null;
     if (durMs && candidate.duration) {
       diff = Math.abs(candidate.duration * 1000 - durMs);
-      if (!isrcMatch && diff > 8000) continue;
+      if (!isrcMatch && diff > 15000) continue;
     }
     var scored = scoreCandidate(track, candidate, diff);
     // Allow alternate-ISRC editions ONLY when unmistakably the same studio recording
@@ -661,9 +712,11 @@ function pickBestTracks(track, items, preferHiRes) {
       mismatch: scored.mismatch,
       editionDiff: scored.editionDiff,
       exactArtist: scored.exactArtist || isrcMatch,
+      primaryArtist: scored.primaryArtist || isrcMatch,
       albumMatch: scored.albumMatch,
       strong: strong,
       soft: scored.soft && !isrcMatch,
+      verySoft: scored.verySoft && !isrcMatch,
       score: scored.score,
       diff: diff !== null ? diff : 99999,
       tier: Number(candidate.hiResTier) || 0,
@@ -678,18 +731,21 @@ function pickBestTracks(track, items, preferHiRes) {
     if (a.mismatch !== b.mismatch) return a.mismatch ? 1 : -1;
     // 2. Exact edition before Taylor's Version / Radio Edit / New Mix / alternate editions
     if (a.editionDiff !== b.editionDiff) return a.editionDiff ? 1 : -1;
-    // 3. Normal <=5s duration matches strictly before soft 5-8s catalog differences
+    // 3. Normal <=5s before soft 5-8s before exact-album 8-15s catalog differences
+    if (a.verySoft !== b.verySoft) return a.verySoft ? 1 : -1;
     if (a.soft !== b.soft) return a.soft ? 1 : -1;
-    // 4. Exact artist token match before substring artist match
+    // 4. Primary artist match before featured/secondary artist match
+    if (a.primaryArtist !== b.primaryArtist) return a.primaryArtist ? -1 : 1;
+    // 5. Exact artist token match before substring artist match
     if (a.exactArtist !== b.exactArtist) return a.exactArtist ? -1 : 1;
-    // 5. Confident title+artist+duration matches before weak partial matches
+    // 6. Confident title+artist+duration matches before weak partial matches
     if (a.strong !== b.strong) return a.strong ? -1 : 1;
-    // 6. Within verified genuine original recordings, prioritize 24-bit Hi-Res & sample rate!
+    // 7. Within verified genuine original recordings, prioritize 24-bit Hi-Res & sample rate!
     if (preferHiRes) {
       if (b.tier !== a.tier) return b.tier - a.tier;
       if (a.tier >= 2 && b.sr !== a.sr) return b.sr - a.sr;
     }
-    // 7. Exact ISRC, matching album, score, bitrate, and closest duration
+    // 8. Exact ISRC, matching album, score, bitrate, and closest duration
     if (a.isrcMatch !== b.isrcMatch) return a.isrcMatch ? -1 : 1;
     if (a.albumMatch !== b.albumMatch) return a.albumMatch ? -1 : 1;
     if (b.score !== a.score) return b.score - a.score;
@@ -724,6 +780,8 @@ function primaryArtistName(track) {
   }
   var raw = typeof track.artist === 'string' ? track.artist.trim() : getArtistString(track).trim();
   if (!raw) return '';
+  // Preserve names containing internal commas like "Tyler, The Creator"
+  if (/,\s*the\s+[a-z]/i.test(raw) && raw.split(',').length === 2) return raw;
   var parts = raw.split(/\s*(?:,|;|\bfeat\.?|\bft\.?)\s*/i);
   return (parts[0] || raw).trim();
 }
@@ -751,6 +809,7 @@ function queriesFor(track) {
   var cleanTitle = cleanBaseTitle(rawTitle);
   var artist = primaryArtistName(track);
   var artist2 = secondArtistName(track);
+  var album = cleanBaseTitle(String(track.album || '').trim());
   var queries = [], seen = {};
   function add(q) {
     q = String(q || '').replace(/\s+/g, ' ').trim();
@@ -759,7 +818,10 @@ function queriesFor(track) {
     queries.push(q);
   }
   add(cleanTitle && artist ? cleanTitle + ' ' + artist : (cleanTitle || artist));
+  var folded = asciiFold(cleanTitle && artist ? cleanTitle + ' ' + artist : (cleanTitle || artist));
+  if (folded) add(folded);
   if (cleanTitle && artist2) add(cleanTitle + ' ' + artist2);
+  if (cleanTitle && album && normText(album) !== normText(cleanTitle)) add(cleanTitle + ' ' + album);
   if (rawTitle && rawTitle !== cleanTitle && artist) add(rawTitle + ' ' + artist);
   if (cleanTitle && artist) add(artist + ' ' + cleanTitle);
   if (cleanTitle) add(cleanTitle);
@@ -1021,6 +1083,23 @@ function formatQobuzMedia(body, requestedFmt, trackDurMs, baseProvider, isrcMatc
   return media;
 }
 
+function extractQobuzArtistCredits(rawPerformers) {
+  var s = String(rawPerformers || '');
+  if (!s) return '';
+  var segs = s.split(/\s+[\-\u2013\u2014]\s+/);
+  var kept = [];
+  for (var i = 0; i < segs.length; i++) {
+    var seg = segs[i].trim();
+    if (!seg) continue;
+    if (/\b(?:main\s*artist|featured\s*artist|primary\s*artist)\b/i.test(seg) &&
+        !/\bre[\s\-]?mixer\b/i.test(seg)) {
+      var namePart = seg.split(',')[0].trim();
+      if (namePart) kept.push(namePart);
+    }
+  }
+  return kept.join(', ');
+}
+
 function parseQobuzSearchItems(body, isDirect) {
   var list = (body && body.tracks && body.tracks.items) || [];
   var items = [];
@@ -1035,6 +1114,9 @@ function parseQobuzSearchItems(body, isDirect) {
       }
       it.id = String(raw.id);
     }
+    var rawPerf = String(raw.performers || '');
+    it.artistCredits = rawPerf ? extractQobuzArtistCredits(rawPerf) : '';
+    it.isRemixer = /\bre[\s\-]?mixer\b/i.test(rawPerf);
     var maxBd = Number(raw.maximum_bit_depth) || 0;
     var maxSr = sampleRateHz(raw.maximum_sampling_rate) || 0;
     var hires = !!(raw.hires_streamable || raw.hires);
@@ -1077,7 +1159,7 @@ function albumSimilarity(wanted, album) {
   return 0;
 }
 
-function qobuzAlbumFallback(track, deadline) {
+function qobuzAlbumFallback(track, deadline, excludeIds) {
   var album = String(track.album || '').trim();
   var artist = primaryArtistName(track);
   if (!album) return null;
@@ -1098,17 +1180,17 @@ function qobuzAlbumFallback(track, deadline) {
     }
   }
   var left1 = deadline - Date.now();
-  if (left1 < 2200) return null;
+  if (left1 < 1300) return null;
   collectAlbums(fetchBodies(
     [QOBUZ_API_BASE + '/qobuz/search/albums?' + myspoti.query({ q: queries[0], limit: ALBUM_LIMIT })],
-    Math.min(3200, left1 - 500)
+    Math.min(2000, left1 - 450)
   ));
   if (!albums.length && queries.length > 1) {
     var left2 = deadline - Date.now();
-    if (left2 < 2200) return null;
+    if (left2 < 1200) return null;
     collectAlbums(fetchBodies(
       [QOBUZ_API_BASE + '/qobuz/search/albums?' + myspoti.query({ q: queries[1], limit: ALBUM_LIMIT })],
-      Math.min(3200, left2 - 500)
+      Math.min(1800, left2 - 400)
     ));
   }
   if (!albums.length) return null;
@@ -1118,40 +1200,50 @@ function qobuzAlbumFallback(track, deadline) {
     if (byTitle) return byTitle;
     return (Number(b.tracks_count) || 0) - (Number(a.tracks_count) || 0);
   });
-  var chosen = albums.slice(0, 4);
+  var chosen = albums.slice(0, 3);
   var albumUrls = [];
   for (var c = 0; c < chosen.length; c++) {
     albumUrls.push(QOBUZ_API_BASE + '/qobuz/albums/' + encodeURIComponent(chosen[c].id));
   }
   var left3 = deadline - Date.now();
-  if (left3 < 1400) return null;
-  var details = fetchBodies(albumUrls, Math.min(3200, left3 - 400));
-  var durMs = trackDurationMs(track);
+  if (left3 < 900) return null;
+  var details = fetchBodies(albumUrls, Math.min(2000, left3 - 250));
+  var pool = [];
   for (var d = 0; d < details.length; d++) {
     var detail = details[d];
     if (!detail) continue;
     var rows = (detail.tracks && detail.tracks.items) || [];
     var albumArtist = (detail.artist && detail.artist.name) ||
       (chosen[d].artist && chosen[d].artist.name) || '';
+    var albMaxBd = Number(detail.maximum_bit_depth) || 0;
+    var albMaxSr = sampleRateHz(detail.maximum_sampling_rate) || 0;
+    var albHires = !!(detail.hires_streamable || detail.hires);
     for (var r = 0; r < rows.length; r++) {
       var t = rows[r];
-      if (!t || !t.id) continue;
-      if (sameIsrc(track.isrc, t.isrc)) return t;
-      if (isrcConflict(track, t)) continue;
-      var candidate = {
-        id: t.id, title: t.title, duration: t.duration, isrc: t.isrc,
+      if (!t || !t.id || t.streamable === false) continue;
+      if (excludeIds && excludeIds[String(t.id)]) continue;
+      var maxBd = Number(t.maximum_bit_depth) || albMaxBd;
+      var maxSr = sampleRateHz(t.maximum_sampling_rate) || albMaxSr;
+      var hires = !!(t.hires_streamable || t.hires || albHires);
+      var rawPerf = String(t.performers || '');
+      pool.push({
+        id: String(t.id),
+        title: t.title,
+        duration: t.duration,
+        isrc: t.isrc,
         performer: t.performer || { name: albumArtist },
-        album: { title: detail.title }
-      };
-      var diff = null;
-      if (durMs && t.duration) {
-        diff = Math.abs(t.duration * 1000 - durMs);
-        if (diff > 5000) continue;
-      }
-      if (scoreCandidate(track, candidate, diff).ok) return candidate;
+        performers: rawPerf,
+        artistCredits: rawPerf ? extractQobuzArtistCredits(rawPerf) : '',
+        isRemixer: /\bre[\s\-]?mixer\b/i.test(rawPerf),
+        album: { title: detail.title },
+        maxBitDepth: maxBd,
+        maxSampleRate: maxSr,
+        hiResTier: (hires && maxBd >= 24) ? 3 : ((maxBd >= 16 || !maxBd) ? 1 : 0),
+        metaBitrate: maxBd >= 24 ? (maxSr || 44100) * 24 : 0
+      });
     }
   }
-  return null;
+  return pickBestTracks(track, pool, true).primary;
 }
 
 function findQobuzTrack(track, budgetMs) {
@@ -1779,13 +1871,13 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
       searchReqs.push({
         url: QOBUZ_DIRECT_BASE + '/track/search?' + myspoti.query({ query: queries[0], limit: TRACK_LIMIT }),
         headers: { 'X-App-Id': cred.appId },
-        timeout: qHostDegraded ? Math.min(1600, r1Timeout) : r1Timeout
+        timeout: qHostDegraded ? Math.min(1900, r1Timeout) : r1Timeout
       });
       searchKinds.push('qobuz-direct');
     } else {
       searchReqs.push({
         url: QOBUZ_API_BASE + '/qobuz/search/tracks?' + myspoti.query({ q: queries[0], limit: TRACK_LIMIT }),
-        timeout: qHostDegraded ? Math.min(1600, r1Timeout) : r1Timeout
+        timeout: qHostDegraded ? Math.min(1900, r1Timeout) : r1Timeout
       });
       searchKinds.push('qobuz');
     }
@@ -1826,6 +1918,25 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     }
   }
 
+  // On prefetch (ahead=true) where we have a generous 9s budget, run a broad 4-wide parallel
+  // Qobuz search immediately if queries[0] missed and NetEase isn't already 24-bit Hi-Res.
+  var preNTier = nItem ? (Number(nItem.hiResTier) || 0) : 0;
+  if (isAhead && useQobuz && !qItem && !qMissCached && !bypassQobuzSearch &&
+      (!nItem || (preferHiRes && preNTier < 2)) &&
+      !isHostCoolingDown(qHostUrl) && deadline - Date.now() >= 2500) {
+    var aheadPool = [], aheadSeen = {};
+    var aheadQs = qSearchOk ? queries.slice(1, 5) : queries.slice(0, 4);
+    if (aheadQs.length && !qIsDirect) {
+      if (runQobuzQueries(aheadQs, Math.min(2600, deadline - Date.now() - 2200), aheadSeen, aheadPool)) {
+        qSearchOk = true;
+      }
+      var aqBest = pickBestTracks(track, aheadPool, preferHiRes);
+      qItem = aqBest.primary;
+      qAlts = aqBest.alts;
+      if (qItem) cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qItem, alt: aqBest.alt, alts: qAlts });
+    }
+  }
+
   // Refresh health status after Round 1 (a recovered host un-degrades immediately)
   qHostDegraded = isHostDegraded(qIsDirect ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE);
   nStreamDegraded = isHostDegraded(METING_INSTANCES[0]);
@@ -1841,8 +1952,6 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var resolveKinds = [];
   var neteaseReqUrl = '';
   var r2Left = deadline - Date.now();
-  var r2Cap = isAhead ? 4200 : 3200;
-  var r2Timeout = Math.min(r2Cap, Math.max(600, r2Left - 250));
   var callNeteaseR2 = !!nItem;
   var callQobuzR2 = !!qItem;
   var triedNeteaseR2 = false;
@@ -1857,6 +1966,10 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
       callNeteaseR2 = false;
     }
   }
+
+  var bothR2 = callNeteaseR2 && callQobuzR2;
+  var r2Cap = isAhead ? 4200 : (bothR2 ? 2200 : 3200);
+  var r2Timeout = Math.min(r2Cap, Math.max(600, r2Left - 250));
 
   if (callNeteaseR2 && r2Left >= 700) {
     triedNeteaseR2 = true;
@@ -2043,13 +2156,14 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     }
   }
 
-  // Last resort: alternate search queries / Qobuz album fallback for missing tracks
-  if (useQobuz && !qItem && !qMissCached && deadline - Date.now() >= 1400 && !isHostCoolingDown(QOBUZ_API_BASE)) {
-    var rest = queries.slice(1);
+  // Last resort: broad-spectrum 4-wide parallel search + album fallback for niche tracks
+  if (useQobuz && !qItem && !qMissCached && deadline - Date.now() >= 1000 && !isHostCoolingDown(QOBUZ_API_BASE)) {
+    // If Round 1 timed out (!qSearchOk), retry queries[0] on the now-warm socket alongside alts!
+    var broad = qSearchOk ? queries.slice(1, 5) : queries.slice(0, 4);
     var seenQ = {}, poolQ = [];
     var confirmedQMiss = qSearchOk;
-    if (rest.length) {
-      if (!runQobuzQueries(rest.slice(0, isAhead ? 3 : 2), Math.min(2200, deadline - Date.now() - 600), seenQ, poolQ)) {
+    if (broad.length) {
+      if (!runQobuzQueries(broad, Math.min(2200, Math.max(600, deadline - Date.now() - 450)), seenQ, poolQ)) {
         confirmedQMiss = false;
       }
       var qLastBest = pickBestTracks(track, poolQ, preferHiRes);
@@ -2057,17 +2171,41 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
       qAlts = qLastBest.alts;
       if (qItem) cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qItem, alt: qLastBest.alt, alts: qAlts });
     }
-    if (!qItem && String(track.album || '').trim() && deadline - Date.now() >= 3000 && !isHostDegraded(QOBUZ_API_BASE)) {
-      qItem = qobuzAlbumFallback(track, deadline - 700);
+    if (!qItem && String(track.album || '').trim() && deadline - Date.now() >= 1700 && !isHostUnreachable(QOBUZ_API_BASE)) {
+      qItem = qobuzAlbumFallback(track, deadline - 450);
       if (qItem) cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qItem, alt: null, alts: [] });
     } else if (!qItem && String(track.album || '').trim()) {
       confirmedQMiss = false;
     }
-    if (qItem) {
-      qMedia = resolveQobuzFormats(qItem, false, null, prefFmt, intent, track, deadline, '');
+    if (qItem && deadline - Date.now() >= 600) {
+      var batchItems = [qItem].concat(qAlts.slice(0, 2));
+      var r3Medias = fetchQobuzBatch(
+        batchItems, false, null, prefFmt, intent, track, durMs,
+        Math.min(2000, deadline - Date.now() - 150)
+      );
+      qMedia = bestMediaOf(r3Medias);
       if (qMedia) return finish(qMedia);
-    } else if (confirmedQMiss && !qMissCached) {
+    } else if (!qItem && confirmedQMiss && !qMissCached) {
       cachePut(findCache, FIND_CACHE_MAX, qKey, { miss: true, expires: Date.now() + MISS_TTL_MS });
+    }
+  } else if (useQobuz && qItem && !qMedia && !qIsDirect &&
+             String(track.album || '').trim() && deadline - Date.now() >= 1700 &&
+             !isHostCoolingDown(QOBUZ_API_BASE) && !isHostUnreachable(QOBUZ_API_BASE)) {
+    // Primary Qobuz track & alts were restricted (e.g. 505 SampleRestrictedByRightHolders);
+    // look up alternate album releases excluding already-tried IDs.
+    var excludeQ = {};
+    excludeQ[String(qItem.id)] = true;
+    for (var eq = 0; eq < qAlts.length; eq++) excludeQ[String(qAlts[eq].id)] = true;
+    var qAltAlb = qobuzAlbumFallback(track, deadline - 450, excludeQ);
+    if (qAltAlb && deadline - Date.now() >= 600) {
+      var albMedia = fetchQobuzOnce(
+        qAltAlb, false, null, prefFmt, intent, track, durMs,
+        Math.min(1800, deadline - Date.now() - 150)
+      );
+      if (albMedia) {
+        cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qAltAlb, alt: qItem, alts: [qItem] });
+        return finish(albMedia);
+      }
     }
   }
 
