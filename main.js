@@ -32,7 +32,7 @@ var requestTimes = [];
 var hostCooldownUntil = {};
 var hostDegradedUntil = {};
 var hostFailCount = {};
-var DEGRADED_TTL_MS = 45000;
+var DEGRADED_TTL_MS = 30000;
 
 // Bounded caches
 var findCache = {};
@@ -98,7 +98,7 @@ function isHostCoolingDown(url) {
 function coolDownHost(url, ms) {
   var h = urlHost(url);
   if (!h) return;
-  hostCooldownUntil[h] = Date.now() + Math.max(5000, Math.round(ms || 30000));
+  hostCooldownUntil[h] = Date.now() + Math.min(30000, Math.max(5000, Math.round(ms || 20000)));
 }
 
 function isHostDegraded(url) {
@@ -108,6 +108,7 @@ function isHostDegraded(url) {
   var until = hostDegradedUntil[h] || 0;
   if (until && until <= Date.now()) {
     delete hostDegradedUntil[h];
+    hostFailCount[h] = 0;
     return false;
   }
   return until > Date.now();
@@ -124,9 +125,9 @@ function recordHostResponse(url, r) {
   }
   if (!r || r.error || st === 0 || st === 502 || st === 503 || st === 504) {
     hostFailCount[h] = (hostFailCount[h] || 0) + 1;
-    hostDegradedUntil[h] = Date.now() + DEGRADED_TTL_MS;
-    if (hostFailCount[h] >= 2 && neteaseEnabled() && qobuzEnabled()) {
-      coolDownHost(url, DEGRADED_TTL_MS);
+    // Only gently degrade after 2 consecutive failures; never lock a host out on timeouts.
+    if (hostFailCount[h] >= 2) {
+      hostDegradedUntil[h] = Date.now() + DEGRADED_TTL_MS;
     }
   }
 }
@@ -642,7 +643,7 @@ function cacheGet(store, key) {
 function cachePut(store, max, key, entry) {
   var now = Date.now();
   var keys = Object.keys(store);
-  if (keys.length >= max && !store.hasOwnProperty(key)) {
+  if (keys.length >= max && !Object.prototype.hasOwnProperty.call(store, key)) {
     for (var i = 0; i < keys.length; i++) {
       var ek = keys[i];
       if (store[ek] && store[ek].expires && store[ek].expires <= now) {
@@ -883,7 +884,7 @@ function parseQobuzSearchItems(body, isDirect) {
     if (!it) continue;
     if (!isDirect) {
       for (var k in raw) {
-        if (raw.hasOwnProperty(k)) it[k] = raw[k];
+        if (Object.prototype.hasOwnProperty.call(raw, k)) it[k] = raw[k];
       }
       it.id = String(raw.id);
     }
@@ -1399,11 +1400,12 @@ function fetchNeteaseOnce(item, instUrl, br, durMs, deadline) {
   var left = deadline - Date.now();
   if (!item || left < 1000) return null;
   var reqUrl = neteaseUrlFor(instUrl, item.id, br);
-  var resp = extGet(reqUrl, { 'Range': 'bytes=0-2047', 'Accept': '*/*' }, Math.min(2600, left - 200));
+  var hostCap = instUrl.indexOf('injahow') >= 0 ? 2200 : 4000;
+  var resp = extGet(reqUrl, { 'Range': 'bytes=0-2047', 'Accept': '*/*' }, Math.min(hostCap, left - 200));
   var parsed = parseNeteaseStreamResp(resp, reqUrl, durMs, item);
   if (parsed.media) return parsed.media;
   if (parsed.pendingUrl && deadline - Date.now() >= 800) {
-    return probePendingNetease(parsed.pendingUrl, durMs, Math.min(2200, deadline - Date.now() - 200), item);
+    return probePendingNetease(parsed.pendingUrl, durMs, Math.min(2800, deadline - Date.now() - 200), item);
   }
   return null;
 }
@@ -1479,7 +1481,8 @@ function fetchNeteaseBatch(items, instUrl, br, durMs, deadline) {
   var reqs = [];
   var urls = [];
   var validItems = [];
-  var timeout = Math.min(2600, left - 200);
+  var hostCap = instUrl.indexOf('injahow') >= 0 ? 2200 : 4000;
+  var timeout = Math.min(hostCap, left - 200);
   for (var i = 0; i < items.length; i++) {
     var it = items[i];
     if (!it || !it.id) continue;
@@ -1506,7 +1509,7 @@ function fetchNeteaseBatch(items, instUrl, br, durMs, deadline) {
   if (best && isHiResMedia(best)) return best;
   if (pending.length && deadline - Date.now() >= 800) {
     var pReqs = [];
-    var pTimeout = Math.min(2200, deadline - Date.now() - 200);
+    var pTimeout = Math.min(2800, deadline - Date.now() - 200);
     for (var p = 0; p < pending.length; p++) {
       pReqs.push({
         url: upgradeCdnUrl(pending[p].url),
@@ -1534,7 +1537,7 @@ function fetchNeteaseBatch(items, instUrl, br, durMs, deadline) {
 //   Round 3 (only if nothing playable yet): alt NetEase lossless editions in parallel,
 //            format downgrades, alt queries, and Qobuz album fallback (if healthy)
 function resolveMedia(track, prefFmt, intent, budgetMs) {
-  var totalBudget = budgetMs || 9500;
+  var totalBudget = budgetMs || 11000;
   var deadline = Date.now() + totalBudget;
   var order = sourceOrder();
   var useNetease = order.indexOf('netease') >= 0 && neteaseEnabled();
@@ -1593,11 +1596,11 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     }
   }
 
-  // Round 1: parallel search for any uncached source (degraded hosts get short 1.4s probe caps)
+  // Round 1: parallel search for any uncached source (degraded hosts get a gentler 2.5s cap)
   var searchReqs = [];
   var searchKinds = [];
-  var r1Cap = isAhead ? 3200 : 2400;
-  var r1Timeout = Math.min(r1Cap, Math.max(1200, deadline - Date.now() - 2500));
+  var r1Cap = isAhead ? 4200 : 3500;
+  var r1Timeout = Math.min(r1Cap, Math.max(1500, deadline - Date.now() - 2500));
 
   if (useNetease && !nItem && !nMissCached) {
     searchReqs.push({
@@ -1605,7 +1608,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
         s: queries[0], type: 1, limit: 15, offset: 0
       }),
       headers: { 'Accept': 'application/json', 'Referer': 'https://music.163.com/' },
-      timeout: nSearchDegraded ? Math.min(1400, r1Timeout) : r1Timeout
+      timeout: nSearchDegraded ? Math.min(2500, r1Timeout) : r1Timeout
     });
     searchKinds.push('netease');
   }
@@ -1614,13 +1617,13 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
       searchReqs.push({
         url: QOBUZ_DIRECT_BASE + '/track/search?' + myspoti.query({ query: queries[0], limit: TRACK_LIMIT }),
         headers: { 'X-App-Id': cred.appId },
-        timeout: qHostDegraded ? Math.min(1400, r1Timeout) : r1Timeout
+        timeout: qHostDegraded ? Math.min(2500, r1Timeout) : r1Timeout
       });
       searchKinds.push('qobuz-direct');
     } else {
       searchReqs.push({
         url: QOBUZ_API_BASE + '/qobuz/search/tracks?' + myspoti.query({ q: queries[0], limit: TRACK_LIMIT }),
-        timeout: qHostDegraded ? Math.min(1400, r1Timeout) : r1Timeout
+        timeout: qHostDegraded ? Math.min(2500, r1Timeout) : r1Timeout
       });
       searchKinds.push('qobuz');
     }
@@ -1673,8 +1676,8 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var resolveKinds = [];
   var neteaseReqUrl = '';
   var r2Left = deadline - Date.now();
-  var r2Cap = isAhead ? 4800 : 3800;
-  var r2Timeout = Math.min(r2Cap, Math.max(1200, r2Left - 800));
+  var r2Cap = isAhead ? 5200 : 4500;
+  var r2Timeout = Math.min(r2Cap, Math.max(1500, r2Left - 800));
   var callNeteaseR2 = !!nItem;
   var callQobuzR2 = !!qItem;
   var triedNeteaseR2 = false;
@@ -1696,13 +1699,13 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     resolveReqs.push({
       url: neteaseReqUrl,
       headers: { 'Range': 'bytes=0-2047', 'Accept': '*/*' },
-      timeout: nStreamDegraded ? Math.min(1800, r2Timeout) : r2Timeout
+      timeout: nStreamDegraded ? Math.min(3200, r2Timeout) : r2Timeout
     });
     resolveKinds.push('netease');
   }
   if (callQobuzR2 && r2Left >= 1200) {
     qTriedFmt = String(prefFmt);
-    var qR2Timeout = qHostDegraded ? Math.min(1800, r2Timeout) : r2Timeout;
+    var qR2Timeout = qHostDegraded ? Math.min(3200, r2Timeout) : r2Timeout;
     if (qIsDirect && cred) {
       var dReq = buildDirectFileUrlReq(qItem, cred, prefFmt, intent, qR2Timeout);
       if (dReq) {
@@ -1772,7 +1775,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
       qTriedFmt = String(prefFmt);
       qMedia = fetchQobuzOnce(
         qItem, qIsDirect, cred, prefFmt, intent, track, durMs,
-        Math.min(qHostDegraded ? 1800 : 2800, deadline - Date.now() - 200)
+        Math.min(qHostDegraded ? 3000 : 4200, deadline - Date.now() - 200)
       );
     }
   }
@@ -1782,7 +1785,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var nAlreadyHiResPrimary = nMedia && isHiResMedia(nMedia) && order[0] === 'netease';
   if (!nAlreadyHiResPrimary && preferHiRes && triedQobuzR2 &&
       (!qMedia || !isHiResMedia(qMedia)) &&
-      qAlts.length && !qHostDegraded &&
+      qAlts.length && !isHostCoolingDown(qIsDirect ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE) &&
       deadline - Date.now() >= 900) {
     var hiResAlts = [];
     for (var qa = 0; qa < qAlts.length && hiResAlts.length < 2; qa++) {
@@ -1793,7 +1796,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     if (hiResAlts.length) {
       var altMedias = fetchQobuzBatch(
         hiResAlts, qIsDirect, cred, prefFmt, intent, track, durMs,
-        Math.min(2600, deadline - Date.now() - 200)
+        Math.min(3200, deadline - Date.now() - 200)
       );
       var bestAlt = bestMediaOf(altMedias);
       if (bestAlt && (!qMedia || isHiResMedia(bestAlt))) {
@@ -1815,7 +1818,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   if (winner) return winner;
 
   // Round 3 (fallback only — runs ONLY when neither source returned a playable stream yet)
-  if (qItem && !qMedia && deadline - Date.now() >= 1000 && (!isHostDegraded(qIsDirect ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE) || !nItem)) {
+  if (qItem && !qMedia && deadline - Date.now() >= 1000 && !isHostCoolingDown(qIsDirect ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE)) {
     qMedia = resolveQobuzFormats(qItem, qIsDirect, cred, prefFmt, intent, track, deadline, qTriedFmt);
     if (qIsDirect && !qMedia && deadline - Date.now() >= 1800) {
       var qServerItem = findQobuzTrack(track, Math.max(1500, deadline - Date.now() - 1200));
@@ -1859,7 +1862,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   }
 
   // Last resort: alternate search queries / Qobuz album fallback for missing tracks
-  if (useQobuz && !qItem && !qMissCached && deadline - Date.now() >= 2000 && (!isHostDegraded(QOBUZ_API_BASE) || !nItem)) {
+  if (useQobuz && !qItem && !qMissCached && deadline - Date.now() >= 2000 && !isHostCoolingDown(QOBUZ_API_BASE)) {
     var rest = queries.slice(1);
     var seenQ = {}, poolQ = [];
     var confirmedQMiss = true;
@@ -1988,7 +1991,7 @@ myspoti.provide('status', function () {
 myspoti.provide('lyrics', function (track) {
   if (!track) return null;
   try {
-    var deadline = Date.now() + 4500;
+    var deadline = Date.now() + 6000;
     var order = sourceOrder();
     for (var i = 0; i < order.length; i++) {
       var res = order[i] === 'netease'
@@ -2008,7 +2011,7 @@ myspoti.provide('audio-source', function (track) {
   if (!track) return null;
   try {
     var fmt = formatId(myspoti.settings.get('quality'), '27');
-    var budget = track.ahead === true ? 12000 : 9500;
+    var budget = track.ahead === true ? 13000 : 11000;
     var media = resolveMedia(track, fmt, 'stream', budget);
     if (!media) return null;
 

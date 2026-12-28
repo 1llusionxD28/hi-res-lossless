@@ -3,7 +3,7 @@
 Fast **NetEase-first** and **Qobuz fallback** audio, download, and synced lyrics extension for **Revera / Orpheon** (`myspoti` API v1).
 
 - **Extension ID:** `com.ullujan.multisource`
-- **Version:** `4.2.9` (`versionCode: 40213`)
+- **Version:** `4.2.9` (`versionCode: 40214`)
 - **Author:** Ullujan `@1llusionxD`
 
 ## Features
@@ -13,9 +13,9 @@ Fast **NetEase-first** and **Qobuz fallback** audio, download, and synced lyrics
 - **True Hi-Res candidate ranking:** detects NetEase `hr` / `hires` / `jymaster` / `sky` and 24-bit FLACs stored under `sq` (`br >= 1.25 Mbps`), plus Qobuz `hires_streamable` / `maximum_bit_depth`, even under Android OkHttp UTF-8 decoding.
 - **Parallel search & smart resolve:** uses `myspoti.http.all` for concurrent search and stream resolution, skips the lower-tier source when both hosts are healthy and one offers 24-bit, and sends `Range: bytes=0-2047` on Meting probes so redirects never download full FLAC files.
 - **Parallel alternate retries:** retries alternate Qobuz Hi-Res releases on `SampleRestrictedByRightHolders` / `FormatRestrictedByFormatAvailability`, and alternate NetEase lossless editions before dropping to MP3.
-- **Adaptive per-host circuit breaker:** caps timeouts on degraded hosts and pauses a host for 45 s after 2 consecutive timeouts / `5xx` errors (when the other source is enabled), recovering automatically on the next healthy response.
+- **Gentle per-host degradation (no timeout lockouts):** after 2 consecutive timeouts / `5xx` errors, gently caps timeouts (`2.5 s` search / `3.2 s` resolve) and keeps both sources in parallel for 30 s without locking out any host; HTTP `429` cools down only the offending host.
 - **Version & duration matching:** strips soundtrack/featured/remaster clutter in queries, penalizes unintended Live/Remix/8-bit/Lofi mismatches, and allows a lower-priority 5–8 s tolerance for exact studio matches.
-- **Synced lyrics:** NetEase and Qobuz lyrics with a lean `4.5 s` budget.
+- **Synced lyrics:** NetEase and Qobuz lyrics with a `6 s` budget.
 
 ## Files
 

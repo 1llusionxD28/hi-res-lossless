@@ -2,7 +2,7 @@
   "id": "com.ullujan.multisource",
   "name": "Hi-res Lossless",
   "version": "4.2.9",
-  "versionCode": 40213,
+  "versionCode": 40214,
   "apiVersion": 1,
   "author": "Ullujan @1llusionxD",
   "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -19,7 +19,7 @@
   "main": "main.js",
   "icon": "icon.png",
   "homepage": "https://github.com/itenai/qbz-api",
-  "whatsNew": "v4.2.9 (reliability & Hi-Res update): Adds per-host adaptive circuit breaker so slow/flapping qbz-api or NetEase hosts never stall playback or trigger =network drops, parallel alternate Hi-Res retries (fixes SampleRestricted/FormatRestricted releases like Sparks & Blinding Lights), NetEase alt lossless retries before MP3 fallback, exact-match soft duration tolerance (fixes 5-8s catalog differences like Sadderdaze & Apna Bana Le), and faster lyrics budget.",
+  "whatsNew": "v4.2.9 (hotfix): Removed the 2-strike host lockout that stopped playback after transient timeouts, raised real-world search/Meting timeouts (fixes premature timeouts on api.qijieya.cn and India latency), capped hanging injahow TLS handshakes at 2.2s, hardened hasOwnProperty calls for Rhino, and kept full 24-bit Hi-Res ranking and parallel alternate retries.",
   "actions": [
     {
       "name": "lyrics.provide",
