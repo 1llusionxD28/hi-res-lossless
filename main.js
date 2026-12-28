@@ -1,11 +1,12 @@
 // =====================================================================
-// Hi-res Lossless v4.3.1 extension for Revera/Orpheon
+// Hi-res Lossless v4.3.2 extension for Revera/Orpheon
 //   - Primary: NetEase (zero-config Meting br=2000 FLAC / 999 / 320)
-//   - Fallback: Qobuz  (zero-config qbz-api, or optional accountToken)
+//   - Fallback: Qobuz  (direct www.qobuz.com catalog search/albums;
+//                       qbz-api or optional accountToken for streams)
 //   - Strict original-artist, album & edition accuracy before Hi-Res
 //   - Unicode/accent-folded broad niche search + album fallback
 //   - Smart ISRC master handling (keeps 24-bit Hi-Res remasters)
-//   - Sub-4.6s interactive budget (never hits Revera's 5s hook kill)
+//   - Sub-4.6s interactive / 6s ahead budget (no 5s hook kills)
 //   - Single-source unreachable bypass (never locks out both sources)
 //   - 24-bit Hi-Res preferred first, then 16-bit FLAC, then 320 kbps
 // =====================================================================
@@ -1000,13 +1001,25 @@ function probeMediaUrl(url, timeout, durMs) {
 // ---------------------------------------------------------------------
 // Qobuz (direct account token if set, else qbz-api)
 // ---------------------------------------------------------------------
+function qobuzCatalogAppId() {
+  return String(myspoti.settings.get('accountAppId') || '').trim() || QOBUZ_DEFAULT_APP_ID;
+}
+
+function qobuzCatalogReq(path, timeoutMs) {
+  return {
+    url: QOBUZ_DIRECT_BASE + path,
+    headers: { 'X-App-Id': qobuzCatalogAppId() },
+    timeout: clampTimeout(timeoutMs, 2600)
+  };
+}
+
 function qobuzDirectCreds() {
   var token = String(myspoti.settings.get('accountToken') || '').trim();
   if (!token) return null;
   if (directBlockedToken === token && Date.now() < directBlockedUntil) return null;
   return {
     token: token,
-    appId: String(myspoti.settings.get('accountAppId') || '').trim() || QOBUZ_DEFAULT_APP_ID,
+    appId: qobuzCatalogAppId(),
     appSecret: String(myspoti.settings.get('accountAppSecret') || '').trim() || QOBUZ_DEFAULT_APP_SECRET
   };
 }
@@ -1019,9 +1032,17 @@ function directBlock(cred) {
 function directTrackItem(it) {
   if (!it || !it.id || it.streamable === false) return null;
   var copy = {};
-  for (var k in it) copy[k] = it[k];
+  for (var k in it) {
+    if (Object.prototype.hasOwnProperty.call(it, k)) copy[k] = it[k];
+  }
   copy.id = String(it.id);
-  if (it.version) copy.title = String(it.title || '') + ' (' + it.version + ')';
+  if (it.version) {
+    var vStr = String(it.version).trim();
+    var tStr = String(it.title || '');
+    if (vStr && normText(tStr).indexOf(normText(vStr)) < 0) {
+      copy.title = tStr + ' (' + vStr + ')';
+    }
+  }
   return copy;
 }
 
@@ -1129,22 +1150,56 @@ function parseQobuzSearchItems(body, isDirect) {
   return items;
 }
 
-function runQobuzQueries(queries, timeoutMs, seen, pool) {
-  if (!queries.length) return false;
-  var urls = [];
-  for (var i = 0; i < queries.length; i++) {
-    urls.push(QOBUZ_API_BASE + '/qobuz/search/tracks?' +
-              myspoti.query({ q: queries[i], limit: TRACK_LIMIT }));
+function fetchReqBodies(reqs) {
+  var responses = httpAll(reqs);
+  var bodies = [];
+  for (var j = 0; j < responses.length; j++) {
+    bodies.push(safeJson(responses[j]));
   }
-  var bodies = fetchBodies(urls, timeoutMs);
+  return bodies;
+}
+
+function runQobuzQueries(queries, timeoutMs, seen, pool, allowProxyFallback) {
+  if (!queries.length) return false;
   var anyOk = false;
-  for (var b = 0; b < bodies.length; b++) {
-    if (bodies[b]) anyOk = true;
-    var items = parseQobuzSearchItems(bodies[b], false);
-    for (var j = 0; j < items.length; j++) {
-      if (seen[items[j].id]) continue;
-      seen[items[j].id] = true;
-      pool.push(items[j]);
+  var i, b, j, items, bodies;
+
+  if (!isHostCoolingDown(QOBUZ_DIRECT_BASE) && !isHostUnreachable(QOBUZ_DIRECT_BASE)) {
+    var directReqs = [];
+    for (i = 0; i < queries.length; i++) {
+      directReqs.push(qobuzCatalogReq('/track/search?' +
+        myspoti.query({ query: queries[i], limit: TRACK_LIMIT }), timeoutMs));
+    }
+    bodies = fetchReqBodies(directReqs);
+    for (b = 0; b < bodies.length; b++) {
+      if (bodies[b]) anyOk = true;
+      items = parseQobuzSearchItems(bodies[b], true);
+      for (j = 0; j < items.length; j++) {
+        if (seen[items[j].id]) continue;
+        seen[items[j].id] = true;
+        pool.push(items[j]);
+      }
+    }
+  }
+
+  // Only fall back to qbz-api search if www.qobuz.com errored / was unreachable.
+  if (!anyOk && allowProxyFallback !== false &&
+      !isHostCoolingDown(QOBUZ_API_BASE) && !isHostUnreachable(QOBUZ_API_BASE)) {
+    var proxyUrls = [];
+    var cap = Math.min(2, queries.length);
+    for (i = 0; i < cap; i++) {
+      proxyUrls.push(QOBUZ_API_BASE + '/qobuz/search/tracks?' +
+                     myspoti.query({ q: queries[i], limit: TRACK_LIMIT }));
+    }
+    bodies = fetchBodies(proxyUrls, timeoutMs);
+    for (b = 0; b < bodies.length; b++) {
+      if (bodies[b]) anyOk = true;
+      items = parseQobuzSearchItems(bodies[b], false);
+      for (j = 0; j < items.length; j++) {
+        if (seen[items[j].id]) continue;
+        seen[items[j].id] = true;
+        pool.push(items[j]);
+      }
     }
   }
   return anyOk;
@@ -1159,7 +1214,7 @@ function albumSimilarity(wanted, album) {
   return 0;
 }
 
-function qobuzAlbumFallback(track, deadline, excludeIds) {
+function qobuzAlbumFallback(track, deadline, excludeIds, allowProxyFallback) {
   var album = String(track.album || '').trim();
   var artist = primaryArtistName(track);
   if (!album) return null;
@@ -1168,8 +1223,15 @@ function qobuzAlbumFallback(track, deadline, excludeIds) {
   queries.push(album);
 
   var albums = [], seenAlbum = {};
+  var anyAlbOk = false;
+  var useDirectCatalog = !isHostCoolingDown(QOBUZ_DIRECT_BASE) && !isHostUnreachable(QOBUZ_DIRECT_BASE);
+  var canProxy = allowProxyFallback !== false &&
+                 !isHostCoolingDown(QOBUZ_API_BASE) && !isHostUnreachable(QOBUZ_API_BASE);
+  if (!useDirectCatalog && !canProxy) return null;
+
   function collectAlbums(bodies) {
     for (var b = 0; b < bodies.length; b++) {
+      if (bodies[b]) anyAlbOk = true;
       var list = (bodies[b] && bodies[b].albums && bodies[b].albums.items) || [];
       for (var j = 0; j < list.length; j++) {
         var a = list[j];
@@ -1179,19 +1241,31 @@ function qobuzAlbumFallback(track, deadline, excludeIds) {
       }
     }
   }
+
+  function searchAlbumsOnce(q, timeoutMs) {
+    if (useDirectCatalog) {
+      collectAlbums(fetchReqBodies([
+        qobuzCatalogReq('/album/search?' + myspoti.query({ query: q, limit: ALBUM_LIMIT }), timeoutMs)
+      ]));
+      if (!anyAlbOk && canProxy) {
+        collectAlbums(fetchBodies([
+          QOBUZ_API_BASE + '/qobuz/search/albums?' + myspoti.query({ q: q, limit: ALBUM_LIMIT })
+        ], timeoutMs));
+      }
+    } else if (canProxy) {
+      collectAlbums(fetchBodies([
+        QOBUZ_API_BASE + '/qobuz/search/albums?' + myspoti.query({ q: q, limit: ALBUM_LIMIT })
+      ], timeoutMs));
+    }
+  }
+
   var left1 = deadline - Date.now();
-  if (left1 < 1300) return null;
-  collectAlbums(fetchBodies(
-    [QOBUZ_API_BASE + '/qobuz/search/albums?' + myspoti.query({ q: queries[0], limit: ALBUM_LIMIT })],
-    Math.min(2000, left1 - 450)
-  ));
+  if (left1 < 900) return null;
+  searchAlbumsOnce(queries[0], Math.min(1800, left1 - 350));
   if (!albums.length && queries.length > 1) {
     var left2 = deadline - Date.now();
-    if (left2 < 1200) return null;
-    collectAlbums(fetchBodies(
-      [QOBUZ_API_BASE + '/qobuz/search/albums?' + myspoti.query({ q: queries[1], limit: ALBUM_LIMIT })],
-      Math.min(1800, left2 - 400)
-    ));
+    if (left2 < 850) return null;
+    searchAlbumsOnce(queries[1], Math.min(1600, left2 - 350));
   }
   if (!albums.length) return null;
   var wantedAlbum = normText(album);
@@ -1201,15 +1275,33 @@ function qobuzAlbumFallback(track, deadline, excludeIds) {
     return (Number(b.tracks_count) || 0) - (Number(a.tracks_count) || 0);
   });
   var chosen = albums.slice(0, 3);
-  var albumUrls = [];
-  for (var c = 0; c < chosen.length; c++) {
-    albumUrls.push(QOBUZ_API_BASE + '/qobuz/albums/' + encodeURIComponent(chosen[c].id));
-  }
   var left3 = deadline - Date.now();
-  if (left3 < 900) return null;
-  var details = fetchBodies(albumUrls, Math.min(2000, left3 - 250));
+  if (left3 < 650) return null;
+  var detailTimeout = Math.min(1800, left3 - 200);
+  var details = [];
+  var anyDetailOk = false;
+  var d;
+
+  if (!isHostCoolingDown(QOBUZ_DIRECT_BASE) && !isHostUnreachable(QOBUZ_DIRECT_BASE)) {
+    var directAlbumReqs = [];
+    for (var c = 0; c < chosen.length; c++) {
+      directAlbumReqs.push(qobuzCatalogReq('/album/get?' + myspoti.query({ album_id: chosen[c].id }), detailTimeout));
+    }
+    details = fetchReqBodies(directAlbumReqs);
+    for (d = 0; d < details.length; d++) {
+      if (details[d]) anyDetailOk = true;
+    }
+  }
+  if (!anyDetailOk && canProxy && deadline - Date.now() >= 650) {
+    var albumUrls = [];
+    for (var p = 0; p < chosen.length; p++) {
+      albumUrls.push(QOBUZ_API_BASE + '/qobuz/albums/' + encodeURIComponent(chosen[p].id));
+    }
+    details = fetchBodies(albumUrls, Math.min(1800, deadline - Date.now() - 200));
+  }
+
   var pool = [];
-  for (var d = 0; d < details.length; d++) {
+  for (d = 0; d < details.length; d++) {
     var detail = details[d];
     if (!detail) continue;
     var rows = (detail.tracks && detail.tracks.items) || [];
@@ -1226,9 +1318,16 @@ function qobuzAlbumFallback(track, deadline, excludeIds) {
       var maxSr = sampleRateHz(t.maximum_sampling_rate) || albMaxSr;
       var hires = !!(t.hires_streamable || t.hires || albHires);
       var rawPerf = String(t.performers || '');
+      var rowTitle = String(t.title || '');
+      if (t.version) {
+        var tv = String(t.version).trim();
+        if (tv && normText(rowTitle).indexOf(normText(tv)) < 0) {
+          rowTitle = rowTitle + ' (' + tv + ')';
+        }
+      }
       pool.push({
         id: String(t.id),
-        title: t.title,
+        title: rowTitle,
         duration: t.duration,
         isrc: t.isrc,
         performer: t.performer || { name: albumArtist },
@@ -1246,7 +1345,7 @@ function qobuzAlbumFallback(track, deadline, excludeIds) {
   return pickBestTracks(track, pool, true).primary;
 }
 
-function findQobuzTrack(track, budgetMs) {
+function findQobuzTrack(track, budgetMs, allowProxyFallback) {
   var key = 'q|' + findCacheKey(track);
   var hit = cacheGet(findCache, key);
   if (hit) return hit.miss ? null : hit.track;
@@ -1260,7 +1359,7 @@ function findQobuzTrack(track, budgetMs) {
   if (queries.length) {
     var left0 = deadline - Date.now();
     if (left0 < 1000) return null;
-    if (!runQobuzQueries([queries[0]], Math.min(3500, left0 - 250), seen, pool)) {
+    if (!runQobuzQueries([queries[0]], Math.min(3500, left0 - 250), seen, pool, allowProxyFallback)) {
       confirmedMiss = false;
     }
     var found0 = pickBestTracks(track, pool, true);
@@ -1272,8 +1371,8 @@ function findQobuzTrack(track, budgetMs) {
   var rest = queries.slice(1);
   if (rest.length) {
     var left = deadline - Date.now();
-    if (left > 2000) {
-      if (!runQobuzQueries(rest, Math.min(3500, left - 350), seen, pool)) {
+    if (left > 1600) {
+      if (!runQobuzQueries(rest, Math.min(3000, left - 350), seen, pool, allowProxyFallback)) {
         confirmedMiss = false;
       }
     } else {
@@ -1286,8 +1385,8 @@ function findQobuzTrack(track, budgetMs) {
     }
   }
   if (String(track.album || '').trim()) {
-    if (deadline - Date.now() > 3500) {
-      found = qobuzAlbumFallback(track, deadline);
+    if (deadline - Date.now() > 2200) {
+      found = qobuzAlbumFallback(track, deadline, null, allowProxyFallback);
       if (found) {
         cachePut(findCache, FIND_CACHE_MAX, key, { track: found });
         return found;
@@ -1768,16 +1867,18 @@ function fetchNeteaseBatch(items, instUrl, br, durMs, deadline) {
 
 // Fast parallel resolver:
 //   - Short 90s resolved-stream cache absorbs duplicate ahead/interactive/tap-retry calls
-//   - Interactive budget strictly capped at 4300ms (never trips Revera's 5000ms hook kill)
-//   - Single-source unreachable bypass (e.g. Jio India IPv6 blackhole on music.163.com)
-//     ONLY activates when the other source is reachable (zero dual-host deadlock risk)
-//   - Round 1: parallel search (Qobuz limit 25, NetEase limit 20)
-//   - Round 2: smart stream resolve (skips lower-tier source when Hi-Res host is healthy)
+//   - Interactive budget strictly capped at 4600ms (never trips Revera's 5000ms hook kill)
+//   - Ahead (prefetch) budget capped at 6000ms so it never queue-blocks tapped searches
+//   - Separate Qobuz catalog host (www.qobuz.com) vs stream host (qbz-api or direct token)
+//   - Single-source unreachable bypass ONLY activates when the other source is reachable
+//   - Round 1: parallel search (www.qobuz.com limit 25, NetEase limit 20)
+//   - Broad niche search: fast 4-wide parallel www.qobuz.com retry on both taps & ahead
+//   - Round 2: smart stream resolve (gives solo Qobuz /file-url up to 4.2s)
 //   - Round 2b: up to 3 Qobuz Hi-Res alternates in ONE parallel http.all batch
-//   - Round 3: lossless NetEase alternates, format fallback (direct/sample), alt queries
+//   - Round 3: lossless NetEase alternates, format fallback, album fallback, alt queries
 function resolveMedia(track, prefFmt, intent, budgetMs) {
   var isAhead = track.ahead === true;
-  var totalBudget = budgetMs || (isAhead ? 9000 : 4550);
+  var totalBudget = budgetMs || (isAhead ? 6000 : 4600);
   var deadline = Date.now() + totalBudget;
   var order = sourceOrder();
   var useNetease = order.indexOf('netease') >= 0 && neteaseEnabled();
@@ -1803,9 +1904,11 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var nItem = null, nAlts = [], nMissCached = false, nCloudError = false, nSearchOk = false;
   var qItem = null, qAlts = [], qMissCached = false, qIsDirect = false, qSearchOk = false;
   var cred = useQobuz ? qobuzDirectCreds() : null;
-  var qHostUrl = cred ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE;
+  var qSearchHost = QOBUZ_DIRECT_BASE;
+  var qStreamHost = cred ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE;
   var nSearchDegraded = isHostDegraded(NETEASE_SEARCH_URL);
-  var qHostDegraded = isHostDegraded(qHostUrl);
+  var qSearchDegraded = isHostDegraded(qSearchHost);
+  var qStreamDegraded = isHostDegraded(qStreamHost);
   var nStreamDegraded = isHostDegraded(METING_INSTANCES[0]);
 
   if (useNetease) {
@@ -1834,17 +1937,21 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
         else {
           qItem = qHit.track;
           qAlts = qHit.alts || (qHit.alt ? [qHit.alt] : []);
+          if (cred) qIsDirect = true;
         }
       }
     }
   }
 
   // Anti-deadlock bypass: only skip an unreachable source when the OTHER source is reachable.
-  var qCanCover = useQobuz && !isHostCoolingDown(qHostUrl) && !isHostUnreachable(qHostUrl);
-  var nCanCover = useNetease && !isHostCoolingDown(NETEASE_SEARCH_URL) && !isHostUnreachable(NETEASE_SEARCH_URL) &&
-                  !isHostCoolingDown(METING_INSTANCES[0]) && !isHostUnreachable(METING_INSTANCES[0]);
+  var qCanCover = useQobuz &&
+    !isHostCoolingDown(qSearchHost) && !isHostUnreachable(qSearchHost) &&
+    !isHostCoolingDown(qStreamHost) && !isHostUnreachable(qStreamHost);
+  var nCanCover = useNetease &&
+    !isHostCoolingDown(NETEASE_SEARCH_URL) && !isHostUnreachable(NETEASE_SEARCH_URL) &&
+    !isHostCoolingDown(METING_INSTANCES[0]) && !isHostUnreachable(METING_INSTANCES[0]);
   var bypassNeteaseSearch = isHostUnreachable(NETEASE_SEARCH_URL) && qCanCover;
-  var bypassQobuzSearch = isHostUnreachable(qHostUrl) && nCanCover;
+  var bypassQobuzSearch = (isHostUnreachable(qSearchHost) || isHostUnreachable(qStreamHost)) && nCanCover;
 
   // Round 1: parallel search for any uncached, non-bypassed source
   var searchReqs = [];
@@ -1852,8 +1959,8 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var needNSearch = useNetease && !nItem && !nMissCached && !bypassNeteaseSearch;
   var needQSearch = useQobuz && !qItem && !qMissCached && !bypassQobuzSearch;
   var bothR1 = needNSearch && needQSearch;
-  var r1Cap = isAhead ? 3600 : (bothR1 ? 2250 : 2600);
-  var r1Reserve = isAhead ? 2500 : (bothR1 ? 1700 : 1400);
+  var r1Cap = isAhead ? 2400 : (bothR1 ? 1850 : 1800);
+  var r1Reserve = isAhead ? 2000 : (bothR1 ? 2300 : 2500);
   var r1Timeout = Math.min(r1Cap, Math.max(800, deadline - Date.now() - r1Reserve));
 
   if (needNSearch) {
@@ -1867,17 +1974,16 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     searchKinds.push('netease');
   }
   if (needQSearch) {
-    if (cred) {
-      searchReqs.push({
-        url: QOBUZ_DIRECT_BASE + '/track/search?' + myspoti.query({ query: queries[0], limit: TRACK_LIMIT }),
-        headers: { 'X-App-Id': cred.appId },
-        timeout: qHostDegraded ? Math.min(1900, r1Timeout) : r1Timeout
-      });
-      searchKinds.push('qobuz-direct');
-    } else {
+    if (!isHostCoolingDown(qSearchHost) && !isHostUnreachable(qSearchHost)) {
+      searchReqs.push(qobuzCatalogReq(
+        '/track/search?' + myspoti.query({ query: queries[0], limit: TRACK_LIMIT }),
+        qSearchDegraded ? Math.min(1600, r1Timeout) : r1Timeout
+      ));
+      searchKinds.push('qobuz-catalog');
+    } else if (!cred && !isHostCoolingDown(QOBUZ_API_BASE) && !isHostUnreachable(QOBUZ_API_BASE)) {
       searchReqs.push({
         url: QOBUZ_API_BASE + '/qobuz/search/tracks?' + myspoti.query({ q: queries[0], limit: TRACK_LIMIT }),
-        timeout: qHostDegraded ? Math.min(1900, r1Timeout) : r1Timeout
+        timeout: qStreamDegraded ? Math.min(1900, r1Timeout) : r1Timeout
       });
       searchKinds.push('qobuz');
     }
@@ -1895,7 +2001,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
         nItem = nBest.primary;
         nAlts = nBest.alts;
         if (nItem) cachePut(neteaseCache, NETEASE_CACHE_MAX, nKey, { track: nItem, alt: nBest.alt, alts: nAlts });
-      } else if (searchKinds[s] === 'qobuz-direct') {
+      } else if (searchKinds[s] === 'qobuz-catalog') {
         var dqBody = safeJson(sr);
         if (dqBody) qSearchOk = true;
         var dqItems = parseQobuzSearchItems(dqBody, true);
@@ -1903,8 +2009,11 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
         qItem = dqBest.primary;
         qAlts = dqBest.alts;
         if (qItem) {
-          qIsDirect = true;
-          cachePut(directCache, DIRECT_CACHE_MAX, dKey, { track: qItem, alt: dqBest.alt, alts: qAlts });
+          cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qItem, alt: dqBest.alt, alts: qAlts });
+          if (cred) {
+            qIsDirect = true;
+            cachePut(directCache, DIRECT_CACHE_MAX, dKey, { track: qItem, alt: dqBest.alt, alts: qAlts });
+          }
         }
       } else if (searchKinds[s] === 'qobuz') {
         var qBody = safeJson(sr);
@@ -1918,27 +2027,39 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     }
   }
 
-  // On prefetch (ahead=true) where we have a generous 9s budget, run a broad 4-wide parallel
-  // Qobuz search immediately if queries[0] missed and NetEase isn't already 24-bit Hi-Res.
+  // Because www.qobuz.com answers in ~350-650ms with zero load on qbz-api, run a 4-wide
+  // parallel niche search right after Round 1 on BOTH tapped searches and ahead prefetches
+  // whenever queries[0] missed and NetEase isn't already 24-bit Hi-Res.
   var preNTier = nItem ? (Number(nItem.hiResTier) || 0) : 0;
-  if (isAhead && useQobuz && !qItem && !qMissCached && !bypassQobuzSearch &&
+  var broadReserve = isAhead ? 1800 : 1900;
+  var canBroadNow = qSearchOk || !isHostDegraded(qSearchHost);
+  if (useQobuz && !qItem && !qMissCached && !bypassQobuzSearch && canBroadNow &&
       (!nItem || (preferHiRes && preNTier < 2)) &&
-      !isHostCoolingDown(qHostUrl) && deadline - Date.now() >= 2500) {
-    var aheadPool = [], aheadSeen = {};
-    var aheadQs = qSearchOk ? queries.slice(1, 5) : queries.slice(0, 4);
-    if (aheadQs.length && !qIsDirect) {
-      if (runQobuzQueries(aheadQs, Math.min(2600, deadline - Date.now() - 2200), aheadSeen, aheadPool)) {
+      !isHostCoolingDown(qSearchHost) && !isHostUnreachable(qSearchHost) &&
+      deadline - Date.now() >= (isAhead ? 2200 : 2400)) {
+    var broadPool = [], broadSeen = {};
+    var broadQs = qSearchOk ? queries.slice(1, 5) : queries.slice(0, 2);
+    if (broadQs.length) {
+      var broadTo = Math.min(isAhead ? 2200 : 1200, Math.max(600, deadline - Date.now() - broadReserve));
+      if (runQobuzQueries(broadQs, broadTo, broadSeen, broadPool, false)) {
         qSearchOk = true;
       }
-      var aqBest = pickBestTracks(track, aheadPool, preferHiRes);
-      qItem = aqBest.primary;
-      qAlts = aqBest.alts;
-      if (qItem) cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qItem, alt: aqBest.alt, alts: qAlts });
+      var bqBest = pickBestTracks(track, broadPool, preferHiRes);
+      qItem = bqBest.primary;
+      qAlts = bqBest.alts;
+      if (qItem) {
+        cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qItem, alt: bqBest.alt, alts: qAlts });
+        if (cred) {
+          qIsDirect = true;
+          cachePut(directCache, DIRECT_CACHE_MAX, dKey, { track: qItem, alt: bqBest.alt, alts: qAlts });
+        }
+      }
     }
   }
 
   // Refresh health status after Round 1 (a recovered host un-degrades immediately)
-  qHostDegraded = isHostDegraded(qIsDirect ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE);
+  qStreamHost = (qIsDirect && cred) ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE;
+  qStreamDegraded = isHostDegraded(qStreamHost);
   nStreamDegraded = isHostDegraded(METING_INSTANCES[0]);
 
   // Round 2: smart parallel stream resolution (NetEase sends Range: bytes=0-2047 so
@@ -1962,13 +2083,13 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   if (preferHiRes && nItem && qItem) {
     if (nTier >= 2 && qTier < 2 && order[0] === 'netease' && !nStreamDegraded) {
       callQobuzR2 = false;
-    } else if (qTier >= 2 && nTier < 2 && !qHostDegraded) {
+    } else if (qTier >= 2 && nTier < 2 && !qStreamDegraded) {
       callNeteaseR2 = false;
     }
   }
 
   var bothR2 = callNeteaseR2 && callQobuzR2;
-  var r2Cap = isAhead ? 4200 : (bothR2 ? 2200 : 3200);
+  var r2Cap = isAhead ? 4600 : (bothR2 ? 2200 : 4200);
   var r2Timeout = Math.min(r2Cap, Math.max(600, r2Left - 250));
 
   if (callNeteaseR2 && r2Left >= 700) {
@@ -2044,7 +2165,8 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   }
 
   // Smart fallback if Round 2 skipped Qobuz and NetEase missed or downgraded.
-  qHostDegraded = isHostDegraded(qIsDirect ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE);
+  qStreamHost = (qIsDirect && cred) ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE;
+  qStreamDegraded = isHostDegraded(qStreamHost);
   if (!triedQobuzR2 && qItem && deadline - Date.now() >= 700) {
     var needQobuz = !nMedia ||
       (preferHiRes && !isHiResMedia(nMedia) && qTier >= 2) ||
@@ -2054,7 +2176,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
       qTriedFmt = String(prefFmt);
       qMedia = fetchQobuzOnce(
         qItem, qIsDirect, cred, prefFmt, intent, track, durMs,
-        Math.min(qHostDegraded ? 2200 : 3000, deadline - Date.now() - 180)
+        Math.min(qStreamDegraded ? 2200 : 3000, deadline - Date.now() - 180)
       );
     }
   }
@@ -2064,7 +2186,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var nAlreadyHiResPrimary = nMedia && isHiResMedia(nMedia) && order[0] === 'netease';
   if (!nAlreadyHiResPrimary && preferHiRes && triedQobuzR2 &&
       (!qMedia || !isHiResMedia(qMedia)) &&
-      qAlts.length && !isHostCoolingDown(qIsDirect ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE) &&
+      qAlts.length && !isHostCoolingDown(qStreamHost) &&
       deadline - Date.now() >= 650) {
     var hiResAlts = [];
     for (var qa = 0; qa < qAlts.length && hiResAlts.length < 3; qa++) {
@@ -2111,10 +2233,10 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   // On qbz-api, format_id=27 already auto-downgrades to 7/6, so only retry sequential formats
   // when using a direct account token, when a sample was returned, or when no format was tried yet.
   if (qItem && !qMedia && (qIsDirect || qSawSample || !qTriedFmt) &&
-      deadline - Date.now() >= 800 && !isHostCoolingDown(qIsDirect ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE)) {
+      deadline - Date.now() >= 800 && !isHostCoolingDown(qStreamHost)) {
     qMedia = resolveQobuzFormats(qItem, qIsDirect, cred, prefFmt, intent, track, deadline, qTriedFmt);
     if (qIsDirect && !qMedia && deadline - Date.now() >= 1800) {
-      var qServerItem = findQobuzTrack(track, Math.max(1200, deadline - Date.now() - 800));
+      var qServerItem = findQobuzTrack(track, Math.max(1200, deadline - Date.now() - 800), !isAhead);
       if (qServerItem) {
         qMedia = resolveQobuzFormats(qServerItem, false, null, prefFmt, intent, track, deadline, '');
       }
@@ -2157,30 +2279,45 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   }
 
   // Last resort: broad-spectrum 4-wide parallel search + album fallback for niche tracks
-  if (useQobuz && !qItem && !qMissCached && deadline - Date.now() >= 1000 && !isHostCoolingDown(QOBUZ_API_BASE)) {
-    // If Round 1 timed out (!qSearchOk), retry queries[0] on the now-warm socket alongside alts!
+  var canSearchR3 = !isHostCoolingDown(qSearchHost) || (!cred && !isHostCoolingDown(QOBUZ_API_BASE));
+  if (useQobuz && !qItem && !qMissCached && deadline - Date.now() >= 1000 &&
+      canSearchR3 && !isHostCoolingDown(qStreamHost)) {
+    // If Round 1 timed out (!qSearchOk), retry queries[0] alongside alts!
     var broad = qSearchOk ? queries.slice(1, 5) : queries.slice(0, 4);
     var seenQ = {}, poolQ = [];
     var confirmedQMiss = qSearchOk;
     if (broad.length) {
-      if (!runQobuzQueries(broad, Math.min(2200, Math.max(600, deadline - Date.now() - 450)), seenQ, poolQ)) {
+      if (!runQobuzQueries(broad, Math.min(2200, Math.max(600, deadline - Date.now() - 450)), seenQ, poolQ, !isAhead)) {
         confirmedQMiss = false;
       }
       var qLastBest = pickBestTracks(track, poolQ, preferHiRes);
       qItem = qLastBest.primary;
       qAlts = qLastBest.alts;
-      if (qItem) cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qItem, alt: qLastBest.alt, alts: qAlts });
+      if (qItem) {
+        cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qItem, alt: qLastBest.alt, alts: qAlts });
+        if (cred) {
+          qIsDirect = true;
+          cachePut(directCache, DIRECT_CACHE_MAX, dKey, { track: qItem, alt: qLastBest.alt, alts: qAlts });
+        }
+      }
     }
-    if (!qItem && String(track.album || '').trim() && deadline - Date.now() >= 1700 && !isHostUnreachable(QOBUZ_API_BASE)) {
-      qItem = qobuzAlbumFallback(track, deadline - 450);
-      if (qItem) cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qItem, alt: null, alts: [] });
+    if (!qItem && String(track.album || '').trim() && deadline - Date.now() >= 1400 &&
+        (!isHostUnreachable(qSearchHost) || (!isAhead && !cred && !isHostUnreachable(QOBUZ_API_BASE)))) {
+      qItem = qobuzAlbumFallback(track, deadline - 450, null, !isAhead);
+      if (qItem) {
+        cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qItem, alt: null, alts: [] });
+        if (cred) {
+          qIsDirect = true;
+          cachePut(directCache, DIRECT_CACHE_MAX, dKey, { track: qItem, alt: null, alts: [] });
+        }
+      }
     } else if (!qItem && String(track.album || '').trim()) {
       confirmedQMiss = false;
     }
     if (qItem && deadline - Date.now() >= 600) {
       var batchItems = [qItem].concat(qAlts.slice(0, 2));
       var r3Medias = fetchQobuzBatch(
-        batchItems, false, null, prefFmt, intent, track, durMs,
+        batchItems, qIsDirect, cred, prefFmt, intent, track, durMs,
         Math.min(2000, deadline - Date.now() - 150)
       );
       qMedia = bestMediaOf(r3Medias);
@@ -2189,14 +2326,14 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
       cachePut(findCache, FIND_CACHE_MAX, qKey, { miss: true, expires: Date.now() + MISS_TTL_MS });
     }
   } else if (useQobuz && qItem && !qMedia && !qIsDirect &&
-             String(track.album || '').trim() && deadline - Date.now() >= 1700 &&
+             String(track.album || '').trim() && deadline - Date.now() >= 1400 &&
              !isHostCoolingDown(QOBUZ_API_BASE) && !isHostUnreachable(QOBUZ_API_BASE)) {
     // Primary Qobuz track & alts were restricted (e.g. 505 SampleRestrictedByRightHolders);
-    // look up alternate album releases excluding already-tried IDs.
+    // look up alternate album releases via www.qobuz.com excluding already-tried IDs.
     var excludeQ = {};
     excludeQ[String(qItem.id)] = true;
     for (var eq = 0; eq < qAlts.length; eq++) excludeQ[String(qAlts[eq].id)] = true;
-    var qAltAlb = qobuzAlbumFallback(track, deadline - 450, excludeQ);
+    var qAltAlb = qobuzAlbumFallback(track, deadline - 450, excludeQ, !isAhead);
     if (qAltAlb && deadline - Date.now() >= 600) {
       var albMedia = fetchQobuzOnce(
         qAltAlb, false, null, prefFmt, intent, track, durMs,
@@ -2242,15 +2379,17 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
 // ---------------------------------------------------------------------
 function qobuzLyrics(track, deadline) {
   if (!qobuzEnabled()) return null;
+  // Never steal qbz-api slots or stall audio-source when qbz-api is degraded/unreachable.
+  if (!isHostHealthy(QOBUZ_API_BASE)) return null;
   var left = deadline - Date.now();
-  if (left < 1000) return null;
+  if (left < 900) return null;
   var hit = cacheGet(findCache, 'q|' + findCacheKey(track));
-  var qt = (hit && !hit.miss) ? hit.track : findQobuzTrack(track, Math.min(1800, left - 400));
+  var qt = (hit && !hit.miss) ? hit.track : findQobuzTrack(track, Math.min(1200, left - 400), false);
   if (!qt) return null;
   var rem = deadline - Date.now() - 150;
   if (rem < 500) return null;
   var r = qbzCall('/qobuz/tracks/' + encodeURIComponent(qt.id) + '/lyrics',
-                  { timeout: Math.min(2000, rem) });
+                  { timeout: Math.min(1400, rem) });
   var body = safeJson(r);
   if (!body) return null;
   if (body.subtitles) {
@@ -2315,7 +2454,7 @@ myspoti.provide('status', function () {
 myspoti.provide('lyrics', function (track) {
   if (!track) return null;
   try {
-    var deadline = Date.now() + 3000;
+    var deadline = Date.now() + 2500;
     var order = sourceOrder();
     for (var i = 0; i < order.length; i++) {
       var res = order[i] === 'netease'
@@ -2335,7 +2474,7 @@ myspoti.provide('audio-source', function (track) {
   if (!track) return null;
   try {
     var fmt = formatId(myspoti.settings.get('quality'), '27');
-    var budget = track.ahead === true ? 9000 : 4550;
+    var budget = track.ahead === true ? 6000 : 4600;
     var media = resolveMedia(track, fmt, 'stream', budget);
     if (!media) return null;
 

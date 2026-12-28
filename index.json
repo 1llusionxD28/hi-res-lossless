@@ -5,8 +5,8 @@
     {
       "id": "com.ullujan.multisource",
       "name": "Hi-res Lossless",
-      "version": "4.3.1",
-      "versionCode": 40301,
+      "version": "4.3.2",
+      "versionCode": 40302,
       "apiVersion": 1,
       "author": "Ullujan @1llusionxD",
       "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -53,11 +53,11 @@
         }
       ],
       "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-      "changelog": "v4.3.1: Tighter cover/remix/stealth-live filtering (blocks 'Live at...' albums, Re-Mixers, and Composer-only credit matches; fixes 'Play With Fire' false album rejection), Unicode accent & symbol folding (Beyonce, Royksopp, A$AP, Simon & Garfunkel, Tyler The Creator), broader parallel niche search (retries timed-out primary query, album+title, ASCII fold, clean title, and faster album fallback with up to 15s exact-album tolerance), parallel alternate resolution in Round 3, and snappier 2.2s dual Round 2 timeout.",
+      "changelog": "v4.3.2: Routes all Qobuz track/album searches directly to www.qobuz.com/api.json/0.2 (~0.30-0.50s, no token needed) instead of overloading qbz-api, reserving qbz-api solely for /file-url streaming (and fallback if www.qobuz.com fails). Gives tapped searches up to 4.2s for stream resolution, enables fast 4-wide parallel niche searches on interactive taps, tightens prefetch (ahead) budget to 6s so it stops blocking tapped searches, guards Qobuz lyrics against degraded qbz-api, and preserves version tags from direct catalog items.",
       "repo": "1llusionxD28/hi-res-lossless",
-      "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.3.1/extension.zip",
-      "sha256": "75806a6b2213ea0c4beebe77dc05fc71d406ae4553469d39c7bf2b64e30e20db",
-      "size": 35970,
+      "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.3.2/extension.zip",
+      "sha256": "b0f4b8d9dae4f0d3edc0cac50b34adffb43baccc8bf1e84690a617dd55120ebf",
+      "size": 37002,
       "icon_url": "https://raw.githubusercontent.com/1llusionxD28/hi-res-lossless/main/icon.png",
       "updated_at": "2026-12-28"
     }
