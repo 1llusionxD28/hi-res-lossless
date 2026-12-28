@@ -3,13 +3,13 @@
 Fast **NetEase-first** and **Qobuz fallback** audio, download, and synced lyrics extension for **Revera / Orpheon** (`myspoti` API v1).
 
 - **Extension ID:** `com.ullujan.multisource`
-- **Version:** `4.3.2` (`versionCode: 40302`)
+- **Version:** `4.3.0` (`versionCode: 40303`)
 - **Author:** Ullujan `@1llusionxD`
 
 ## Features
 
 - **NetEase primary, Qobuz fallback** (`sourcePriority: "netease,qobuz"`), customizable in settings.
-- **Direct Qobuz catalog routing:** sends track search, album search, and album lookup directly to `www.qobuz.com/api.json/0.2` (zero-config `X-App-Id`, ~0.35–0.65 s), reserving `qbz-api` strictly for `/file-url` streaming (with automatic fallback if `www.qobuz.com` errors).
+- **Fast, region-safe Qobuz catalog routing:** queries `www.qobuz.com/api.json/0.2` first (`X-App-Id` + `app_id`, ~0.30–0.50 s), preserves unstreamable-region rows strictly as `qbz-api` fallback candidates (fixes geo-filtered Indian IPs), validates `tracks.items` / `albums.items` JSON, automatically falls back to `qbz-api` when direct catalog returns empty or error JSON, bypasses a failing direct catalog for 60 s, and only miss-caches (for `8 s`) after a confirmed valid `qbz-api` search.
 - **Strict original-track accuracy before Hi-Res:** rejects wrong-artist covers, tribute/karaoke/stealth-live (`Live at...`) albums, `Re-Mixer` spam, Composer-only credit matches, instrumental/string-quartet/lofi/slowed/sped-up/bass-boosted/8D spam, and unintended re-recordings (e.g., *Taylor's Version* vs original) before ranking Hi-Res tiers.
 - **Broad niche & accented-track search:** ES5-safe Latin accent & symbol folding (`Beyoncé`/`Beyonce`, `Röyksopp`/`Royksopp`, `A$AP`, `&`/`and`, `Pt.`/`Part`), preserves internal commas (*Tyler, The Creator*), runs 4-wide parallel Qobuz alternate queries (now on interactive taps too when `www.qobuz.com` is healthy), lowers album-fallback gating, and allows an 8–15 s exact-album tolerance for niche masters.
 - **Smart alternate-ISRC Hi-Res master matching:** unlocks genuine 24-bit Hi-Res remasters that carry different ISRCs from 16-bit CD releases (e.g., Chase Atlantic *Consume*, *Swim*, *Into It*) while keeping strict title, artist, album, and duration verification.

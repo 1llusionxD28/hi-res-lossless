@@ -1,8 +1,8 @@
 {
   "id": "com.ullujan.multisource",
   "name": "Hi-res Lossless",
-  "version": "4.3.2",
-  "versionCode": 40302,
+  "version": "4.3.0",
+  "versionCode": 40303,
   "apiVersion": 1,
   "author": "Ullujan @1llusionxD",
   "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -19,7 +19,7 @@
   "main": "main.js",
   "icon": "icon.png",
   "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-  "whatsNew": "v4.3.2: Routes all Qobuz track/album searches directly to www.qobuz.com/api.json/0.2 (~0.30-0.50s, no token needed) instead of overloading qbz-api, reserving qbz-api solely for /file-url streaming (and fallback if www.qobuz.com fails). Gives tapped searches up to 4.2s for stream resolution, enables fast 4-wide parallel niche searches on interactive taps, tightens prefetch (ahead) budget to 6s so it stops blocking tapped searches, guards Qobuz lyrics against degraded qbz-api, and preserves version tags from direct catalog items.",
+  "whatsNew": "v4.3.0 (build 40303): Fixes the v4.3.2 India dead-stop bug where geo-filtered www.qobuz.com responses (empty, error JSON, or streamable=false) were miss-cached for 60s instead of falling back to qbz-api. Sends both X-App-Id header and app_id query param, retains unstreamable-region catalog rows strictly as qbz-api fallback candidates, cuts miss TTL from 60s to 8s and only miss-caches after a confirmed valid qbz-api search, bypasses bad direct catalog responses for 60s, and adds concise diagnostic logging.",
   "actions": [
     {
       "name": "lyrics.provide",
