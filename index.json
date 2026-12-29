@@ -1,12 +1,12 @@
 {
   "format": 1,
-  "name": "Hi-res Lossless",
+  "name": "Aster",
   "extensions": [
     {
       "id": "com.ullujan.multisource",
-      "name": "Hi-res Lossless",
+      "name": "Aster",
       "version": "4.3.0",
-      "versionCode": 40303,
+      "versionCode": 40304,
       "apiVersion": 1,
       "author": "Ullujan @1llusionxD",
       "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -53,13 +53,13 @@
         }
       ],
       "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-      "changelog": "v4.3.0 (build 40303): Fixes the v4.3.2 India dead-stop bug where geo-filtered www.qobuz.com responses (empty, error JSON, or streamable=false) were miss-cached for 60s instead of falling back to qbz-api. Sends both X-App-Id header and app_id query param, retains unstreamable-region catalog rows strictly as qbz-api fallback candidates, cuts miss TTL from 60s to 8s and only miss-caches after a confirmed valid qbz-api search, bypasses bad direct catalog responses for 60s, gives bypassed-direct qbz-api searches 2.8s/3.4s budgets, prevents sole-source 30s unreachable lockout, and adds concise diagnostic logging.",
+      "changelog": "v4.3.0 (build 40304): Renamed from Hi-res Lossless to Aster and updated the extension icon. Includes all previous India geo-filtered Qobuz fallback, 8s miss-cache guard, and anti-deadlock fixes.",
       "repo": "1llusionxD28/hi-res-lossless",
       "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.3.0/extension.zip",
-      "sha256": "63f98c9fe838a06cc8dfece925d1d59f6553653d60307e9810eb1c22c98b94fe",
-      "size": 39389,
+      "sha256": "b919c3d5b60552024fa4e2cd05d51a0489a1b0c071acb1c5f6e409798369e10c",
+      "size": 367038,
       "icon_url": "https://raw.githubusercontent.com/1llusionxD28/hi-res-lossless/main/icon.png",
-      "updated_at": "2026-12-28"
+      "updated_at": "2026-12-29"
     }
   ]
 }

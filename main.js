@@ -1,5 +1,5 @@
 // =====================================================================
-// Hi-res Lossless v4.3.0 (40303) extension for Revera/Orpheon
+// Aster v4.3.0 (40304) extension for Revera/Orpheon
 //   - Primary: NetEase (zero-config Meting br=2000 FLAC / 999 / 320)
 //   - Fallback: Qobuz  (direct www.qobuz.com catalog with app_id +
 //                       unstreamable-region fallback, automatic qbz-api
@@ -336,13 +336,13 @@ function extGet(url, headers, timeout) {
     if (isRateLimitMessage(e)) throw rateLimitedError(60000);
     var msg = String((e && e.message) || e || '');
     recordHostFailure(url, CONNECT_ERR_RE.test(msg) ? 'connect' : 'timeout');
-    myspoti.log('[HiResLossless] http.get threw: ' + msg);
+    myspoti.log('[Aster] http.get threw: ' + msg);
     return failedResponse(0);
   }
   if (r && r.status === 429) {
     var wait = retryAfterMs(r, 30000);
     coolDownHost(url, wait);
-    myspoti.log('[HiResLossless] HTTP 429 from ' + urlHost(url));
+    myspoti.log('[Aster] HTTP 429 from ' + urlHost(url));
     return r;
   }
   var out = r || failedResponse(0);
@@ -403,7 +403,7 @@ function httpAll(reqList) {
             }
           }
         }
-        myspoti.log('[HiResLossless] http.all threw: ' + bMsg);
+        myspoti.log('[Aster] http.all threw: ' + bMsg);
         answers = [];
       }
       for (i = 0; i < chunkIdx.length; i++) {
@@ -1048,13 +1048,13 @@ function markDirectBad(reason, force) {
   if (force) {
     qDirectBadCount = 2;
     qDirectBadUntil = Date.now() + 60000;
-    myspoti.log('[HiResLossless] qobuz-catalog bypassed 60s (' + reason + ')');
+    myspoti.log('[Aster] qobuz-catalog bypassed 60s (' + reason + ')');
     return;
   }
   qDirectBadCount++;
   if (qDirectBadCount >= 2) {
     qDirectBadUntil = Date.now() + 60000;
-    myspoti.log('[HiResLossless] qobuz-catalog bypassed 60s (' + reason + ' x' + qDirectBadCount + ')');
+    myspoti.log('[Aster] qobuz-catalog bypassed 60s (' + reason + ' x' + qDirectBadCount + ')');
   }
 }
 
@@ -1069,7 +1069,7 @@ function logFileUrlFailure(itemId, r, body) {
     restr = codes.join(',');
   }
   if (!r.ok || restr || (body && !isHttpUrl(body.url))) {
-    myspoti.log('[HiResLossless] file-url id=' + itemId + ' st=' + (r.status || 0) + (restr ? ' restr=' + restr : ''));
+    myspoti.log('[Aster] file-url id=' + itemId + ' st=' + (r.status || 0) + (restr ? ' restr=' + restr : ''));
   }
 }
 
@@ -2139,7 +2139,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
           if (sr && sr.ok && !sr.error) {
             dqInvalid = true;
             var dqCode = dqBody && (dqBody.code || dqBody.status || 'bad-shape');
-            myspoti.log('[HiResLossless] qobuz-catalog invalid st=' + sr.status + ' code=' + dqCode + ' q=' + queries[0]);
+            myspoti.log('[Aster] qobuz-catalog invalid st=' + sr.status + ' code=' + dqCode + ' q=' + queries[0]);
             markDirectBad('invalid-json', !!(dqBody && dqBody.status === 'error'));
           }
         } else {
@@ -2162,7 +2162,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
               cachePut(directCache, DIRECT_CACHE_MAX, dKey, { track: qItem, alt: dqBest.alt, alts: qAlts });
             }
           } else if (dqRawList.length > 0) {
-            myspoti.log('[HiResLossless] qobuz-catalog miss raw=' + dqRawList.length + ' parsed=' + dqItems.length + ' unstr=' + dqUnstrCount + ' q=' + queries[0]);
+            myspoti.log('[Aster] qobuz-catalog miss raw=' + dqRawList.length + ' parsed=' + dqItems.length + ' unstr=' + dqUnstrCount + ' q=' + queries[0]);
           }
         }
       } else if (searchKinds[s] === 'qobuz') {
@@ -2175,9 +2175,9 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
           qItem = qBest.primary;
           qAlts = qBest.alts;
           if (qItem) cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qItem, alt: qBest.alt, alts: qAlts });
-          else myspoti.log('[HiResLossless] qbz-api search miss raw=' + qBody.tracks.items.length + ' q=' + queries[0]);
+          else myspoti.log('[Aster] qbz-api search miss raw=' + qBody.tracks.items.length + ' q=' + queries[0]);
         } else if (sr && !sr.error) {
-          myspoti.log('[HiResLossless] qbz-api search invalid st=' + sr.status + ' q=' + queries[0]);
+          myspoti.log('[Aster] qbz-api search invalid st=' + sr.status + ' q=' + queries[0]);
         }
       }
     }
@@ -2226,7 +2226,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     ((dqValid && dqRawCount === 0) || dqInvalid || (!qSearchOk && !nItem));
   if (qWantProxyFallback && deadline - Date.now() >= 1900) {
     if (dqValid && dqRawCount === 0) {
-      myspoti.log('[HiResLossless] qobuz-catalog empty -> qbz-api fallback q=' + queries[0]);
+      myspoti.log('[Aster] qobuz-catalog empty -> qbz-api fallback q=' + queries[0]);
     }
     var pFallbackTo = Math.min(isAhead ? 3400 : 2800, Math.max(800, deadline - Date.now() - 1000));
     var pFallbackResp = extGet(
@@ -2249,10 +2249,10 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
       if (qItem) {
         cachePut(findCache, FIND_CACHE_MAX, qKey, { track: qItem, alt: pfBest.alt, alts: qAlts });
       } else {
-        myspoti.log('[HiResLossless] qbz-api fallback miss raw=' + pfRaw.length + ' q=' + queries[0]);
+        myspoti.log('[Aster] qbz-api fallback miss raw=' + pfRaw.length + ' q=' + queries[0]);
       }
     } else if (pFallbackResp && !pFallbackResp.error) {
-      myspoti.log('[HiResLossless] qbz-api fallback invalid st=' + pFallbackResp.status + ' q=' + queries[0]);
+      myspoti.log('[Aster] qbz-api fallback invalid st=' + pFallbackResp.status + ' q=' + queries[0]);
     }
   }
 
@@ -2540,7 +2540,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
       if (qMedia) return finish(qMedia);
     } else if (!qItem && confirmedQMiss && !qMissCached && (qProxySearchOk || (cred && qSearchOk))) {
       cachePut(findCache, FIND_CACHE_MAX, qKey, { miss: true, expires: Date.now() + MISS_TTL_MS });
-      myspoti.log('[HiResLossless] miss-cached ' + Math.round(MISS_TTL_MS / 1000) + 's q=' + queries[0]);
+      myspoti.log('[Aster] miss-cached ' + Math.round(MISS_TTL_MS / 1000) + 's q=' + queries[0]);
     }
   } else if (useQobuz && qItem && !qMedia && !qIsDirect &&
              String(track.album || '').trim() && deadline - Date.now() >= 1400 &&

@@ -1,9 +1,9 @@
-# Hi-res Lossless
+# Aster
 
 Fast **NetEase-first** and **Qobuz fallback** audio, download, and synced lyrics extension for **Revera / Orpheon** (`myspoti` API v1).
 
 - **Extension ID:** `com.ullujan.multisource`
-- **Version:** `4.3.0` (`versionCode: 40303`)
+- **Version:** `4.3.0` (`versionCode: 40304`)
 - **Author:** Ullujan `@1llusionxD`
 
 ## Features
@@ -41,7 +41,7 @@ Fast **NetEase-first** and **Qobuz fallback** audio, download, and synced lyrics
 
 To install and receive future updates directly in the app:
 
-- **Store repository URL (`index.json`):** open **Settings → Extensions → Store**, add this URL, and install/update **Hi-res Lossless**:
+- **Store repository URL (`index.json`):** open **Settings → Extensions → Store**, add this URL, and install/update **Aster**:
   ```
   https://raw.githubusercontent.com/1llusionxD28/hi-res-lossless/main/index.json
   ```
