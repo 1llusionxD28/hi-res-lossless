@@ -2,7 +2,7 @@
   "id": "com.ullujan.multisource",
   "name": "Aster",
   "version": "4.3.0",
-  "versionCode": 40304,
+  "versionCode": 40305,
   "apiVersion": 1,
   "author": "Ullujan @1llusionxD",
   "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -19,7 +19,7 @@
   "main": "main.js",
   "icon": "icon.png",
   "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-  "whatsNew": "v4.3.0 (build 40304): Renamed from Hi-res Lossless to Aster and updated the extension icon. Includes all previous India geo-filtered Qobuz fallback, 8s miss-cache guard, and anti-deadlock fixes.",
+  "whatsNew": "v4.3.0 (build 40305): Compressed the Aster icon.png to 384x384 24-bit RGB (~199 KB) to fit under the 256 KB extension icon limit. Includes all previous India geo-filtered Qobuz fallback, 8s miss-cache guard, and anti-deadlock fixes.",
   "actions": [
     {
       "name": "lyrics.provide",

@@ -1,5 +1,5 @@
 // =====================================================================
-// Aster v4.3.0 (40304) extension for Revera/Orpheon
+// Aster v4.3.0 (40305) extension for Revera/Orpheon
 //   - Primary: NetEase (zero-config Meting br=2000 FLAC / 999 / 320)
 //   - Fallback: Qobuz  (direct www.qobuz.com catalog with app_id +
 //                       unstreamable-region fallback, automatic qbz-api
