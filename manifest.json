@@ -2,7 +2,7 @@
   "id": "com.ullujan.multisource",
   "name": "Aster",
   "version": "4.3.0",
-  "versionCode": 40305,
+  "versionCode": 40306,
   "apiVersion": 1,
   "author": "Ullujan @1llusionxD",
   "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -19,7 +19,7 @@
   "main": "main.js",
   "icon": "icon.png",
   "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-  "whatsNew": "v4.3.0 (build 40305): Compressed the Aster icon.png to 384x384 24-bit RGB (~199 KB) to fit under the 256 KB extension icon limit. Includes all previous India geo-filtered Qobuz fallback, 8s miss-cache guard, and anti-deadlock fixes.",
+  "whatsNew": "v4.3.0 (build 40306): Fixes the Jan 1 outage — replaces dead qbz-api.fly.dev (NXDOMAIN) with the live official mirror qbz-mirror.fly.dev (~200-500ms 24-bit/192kHz Hi-Res FLAC) and promotes working api.injahow.cn ahead of api.qijieya.cn (currently returning PHP Deprecated HTML instead of redirects). Please approve the new qbz-mirror.fly.dev host prompt when updating.",
   "actions": [
     {
       "name": "lyrics.provide",
@@ -40,16 +40,16 @@
     {
       "name": "network",
       "hosts": [
-        "qbz-api.fly.dev",
+        "qbz-mirror.fly.dev",
         "www.qobuz.com",
         "*.qobuz.com",
         "music.163.com",
         "*.music.163.com",
-        "api.qijieya.cn",
         "api.injahow.cn",
+        "api.qijieya.cn",
         "*.music.126.net"
       ],
-      "why": "Talks to NetEase, Meting, qbz-api, and Qobuz"
+      "why": "Talks to NetEase, Meting, qbz-mirror, and Qobuz"
     }
   ],
   "settings": [
@@ -78,7 +78,7 @@
       "key": "qobuzEnabled",
       "type": "toggle",
       "label": "Use Qobuz",
-      "description": "Zero-config Qobuz through qbz-api, or directly with your own account token below.",
+      "description": "Zero-config Qobuz through qbz-mirror, or directly with your own account token below.",
       "default": true
     },
     {
@@ -114,7 +114,7 @@
       "key": "accountToken",
       "type": "secret",
       "label": "Qobuz account token (optional)",
-      "description": "Your Qobuz user_auth_token. When set, streaming and downloads go straight to Qobuz; leave empty to use qbz-api.",
+      "description": "Your Qobuz user_auth_token. When set, streaming and downloads go straight to Qobuz; leave empty to use qbz-mirror.",
       "default": ""
     },
     {

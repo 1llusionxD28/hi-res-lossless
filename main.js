@@ -1,9 +1,9 @@
 // =====================================================================
-// Aster v4.3.0 (40305) extension for Revera/Orpheon
-//   - Primary: NetEase (zero-config Meting br=2000 FLAC / 999 / 320)
+// Aster v4.3.0 (40306) extension for Revera/Orpheon
+//   - Primary: NetEase (zero-config Meting injahow / qijieya fallback)
 //   - Fallback: Qobuz  (direct www.qobuz.com catalog with app_id +
-//                       unstreamable-region fallback, automatic qbz-api
-//                       search fallback, qbz-api/accountToken streams)
+//                       unstreamable-region fallback, automatic qbz-mirror
+//                       search fallback, qbz-mirror/accountToken streams)
 //   - Strict original-artist, album & edition accuracy before Hi-Res
 //   - Unicode/accent-folded broad niche search + album fallback
 //   - Smart ISRC master handling (keeps 24-bit Hi-Res remasters)
@@ -12,7 +12,7 @@
 //   - 24-bit Hi-Res preferred first, then 16-bit FLAC, then 320 kbps
 // =====================================================================
 
-var QOBUZ_API_BASE = "https://qbz-api.fly.dev";
+var QOBUZ_API_BASE = "https://qbz-mirror.fly.dev";
 var QOBUZ_DIRECT_BASE = "https://www.qobuz.com/api.json/0.2";
 var QOBUZ_DEFAULT_APP_ID = "712109809";
 var QOBUZ_DEFAULT_APP_SECRET = "589be88e4538daea11f509d29e4a23b1";
@@ -21,8 +21,8 @@ var NETEASE_SEARCH_URL = "https://music.163.com/api/cloudsearch/pc";
 var NETEASE_ALT_SEARCH_URL = "https://music.163.com/api/search/get";
 var NETEASE_LYRIC_URL = "https://music.163.com/api/song/lyric";
 var METING_INSTANCES = [
-  "https://api.qijieya.cn/meting/",
-  "https://api.injahow.cn/meting/"
+  "https://api.injahow.cn/meting/",
+  "https://api.qijieya.cn/meting/"
 ];
 
 var PUNCT = /[\s\-_‐‑‒–—―'"`‘’“”….,:;!?()\[\]{}<>\/\\|~+&*#@%^=·・、。]/g;
@@ -1862,7 +1862,7 @@ function fetchNeteaseOnce(item, instUrl, br, durMs, deadline) {
   var left = deadline - Date.now();
   if (!item || left < 800) return null;
   var reqUrl = neteaseUrlFor(instUrl, item.id, br);
-  var hostCap = instUrl.indexOf('injahow') >= 0 ? 1800 : 3200;
+  var hostCap = instUrl === METING_INSTANCES[0] ? 3200 : 1800;
   var resp = extGet(reqUrl, { 'Range': 'bytes=0-2047', 'Accept': '*/*' }, Math.min(hostCap, left - 180));
   var parsed = parseNeteaseStreamResp(resp, reqUrl, durMs, item);
   if (parsed.media) return parsed.media;
@@ -1942,7 +1942,7 @@ function fetchNeteaseBatch(items, instUrl, br, durMs, deadline) {
   var reqs = [];
   var urls = [];
   var validItems = [];
-  var hostCap = instUrl.indexOf('injahow') >= 0 ? 1800 : 3200;
+  var hostCap = instUrl === METING_INSTANCES[0] ? 3200 : 1800;
   var timeout = Math.min(hostCap, left - 180);
   for (var i = 0; i < items.length; i++) {
     var it = items[i];
@@ -2654,15 +2654,16 @@ myspoti.provide('status', function () {
       var r = qbzCall('/health', { timeout: 3000 });
       if (r && r.status === 200) {
         var body = r.json();
-        if (body && body.status === 'ok' && body.qobuzStatus !== 'error') {
+        if (body && body.status === 'ok' && body.qobuzStatus !== 'error' &&
+            (!body.qobuz || body.qobuz.status !== 'error')) {
           return { live: true };
         }
-        return { live: false, detail: 'qbz-api is up but Qobuz is not' };
+        return { live: false, detail: 'qbz-mirror is up but Qobuz is not' };
       }
-      return { live: false, detail: 'qbz-api is down (HTTP ' + (r ? r.status : 0) + ')' };
+      return { live: false, detail: 'qbz-mirror is down (HTTP ' + (r ? r.status : 0) + ')' };
     } catch (e) {
       if (e && e.rateLimitedMs) return { live: true };
-      return { live: false, detail: 'qbz-api is unreachable' };
+      return { live: false, detail: 'qbz-mirror is unreachable' };
     }
   }
   return { live: false, detail: 'No audio source enabled' };

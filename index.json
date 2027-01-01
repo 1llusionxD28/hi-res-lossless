@@ -6,7 +6,7 @@
       "id": "com.ullujan.multisource",
       "name": "Aster",
       "version": "4.3.0",
-      "versionCode": 40305,
+      "versionCode": 40306,
       "apiVersion": 1,
       "author": "Ullujan @1llusionxD",
       "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -40,26 +40,26 @@
         {
           "name": "network",
           "hosts": [
-            "qbz-api.fly.dev",
+            "qbz-mirror.fly.dev",
             "www.qobuz.com",
             "*.qobuz.com",
             "music.163.com",
             "*.music.163.com",
-            "api.qijieya.cn",
             "api.injahow.cn",
+            "api.qijieya.cn",
             "*.music.126.net"
           ],
-          "why": "Talks to NetEase, Meting, qbz-api, and Qobuz"
+          "why": "Talks to NetEase, Meting, qbz-mirror, and Qobuz"
         }
       ],
       "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-      "changelog": "v4.3.0 (build 40305): Compressed the Aster icon.png to 384x384 24-bit RGB (~199 KB) to fit under the 256 KB extension icon limit. Includes all previous India geo-filtered Qobuz fallback, 8s miss-cache guard, and anti-deadlock fixes.",
+      "changelog": "v4.3.0 (build 40306): Fixes the Jan 1 outage — replaces dead qbz-api.fly.dev (NXDOMAIN) with the live official mirror qbz-mirror.fly.dev (~200-500ms 24-bit/192kHz Hi-Res FLAC) and promotes working api.injahow.cn ahead of api.qijieya.cn (currently returning PHP Deprecated HTML instead of redirects). Please approve the new qbz-mirror.fly.dev host prompt when updating.",
       "repo": "1llusionxD28/hi-res-lossless",
       "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.3.0/extension.zip",
-      "sha256": "421317c10a7fea2e1e4d91b274a4771c3e0395cf391dfb72935efa9a992e8136",
-      "size": 235029,
+      "sha256": "8a8f6bf05f16e43ccef2318a1d42addf51384faf6ddb87b49cdcf8cf56f87284",
+      "size": 235113,
       "icon_url": "https://raw.githubusercontent.com/1llusionxD28/hi-res-lossless/main/icon.png",
-      "updated_at": "2026-12-29"
+      "updated_at": "2027-01-01"
     }
   ]
 }
