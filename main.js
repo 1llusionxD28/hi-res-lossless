@@ -1,5 +1,5 @@
 // =====================================================================
-// Aster v4.3.0 (40306) extension for Revera/Orpheon
+// Aster v4.3.0 (40307) extension for Revera/Orpheon
 //   - Primary: NetEase (zero-config Meting injahow / qijieya fallback)
 //   - Fallback: Qobuz  (direct www.qobuz.com catalog with app_id +
 //                       unstreamable-region fallback, automatic qbz-mirror

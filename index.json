@@ -6,7 +6,7 @@
       "id": "com.ullujan.multisource",
       "name": "Aster",
       "version": "4.3.0",
-      "versionCode": 40306,
+      "versionCode": 40307,
       "apiVersion": 1,
       "author": "Ullujan @1llusionxD",
       "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -53,12 +53,12 @@
         }
       ],
       "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-      "changelog": "v4.3.0 (build 40306): Fixes the Jan 1 outage — replaces dead qbz-api.fly.dev (NXDOMAIN) with the live official mirror qbz-mirror.fly.dev (~200-500ms 24-bit/192kHz Hi-Res FLAC) and promotes working api.injahow.cn ahead of api.qijieya.cn (currently returning PHP Deprecated HTML instead of redirects). Please approve the new qbz-mirror.fly.dev host prompt when updating.",
+      "changelog": "v4.3.0 (build 40307): Removed old cached icon.png and switched to a fresh 256x256 (~91 KB) aster-logo.png URL so the new Aster logo shows up immediately in the extension store before downloading as well as after installing. Includes qbz-mirror.fly.dev and injahow-first Meting fixes.",
       "repo": "1llusionxD28/hi-res-lossless",
       "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.3.0/extension.zip",
-      "sha256": "8a8f6bf05f16e43ccef2318a1d42addf51384faf6ddb87b49cdcf8cf56f87284",
-      "size": 235113,
-      "icon_url": "https://raw.githubusercontent.com/1llusionxD28/hi-res-lossless/main/icon.png",
+      "sha256": "221905280f17d740516f045fa9572bb0f73da80b0da0f1d43abc708f1988cd7a",
+      "size": 124798,
+      "icon_url": "https://raw.githubusercontent.com/1llusionxD28/hi-res-lossless/main/aster-logo.png",
       "updated_at": "2027-01-01"
     }
   ]
