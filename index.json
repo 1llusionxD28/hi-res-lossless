@@ -6,12 +6,13 @@
       "id": "com.ullujan.multisource",
       "name": "Aster",
       "version": "4.3.0",
-      "versionCode": 40308,
+      "versionCode": 40309,
       "apiVersion": 1,
       "author": "Ullujan @1llusionxD",
-      "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
+      "description": "Fast ARCOD Hi-Res & NetEase streaming and downloads, prioritizing verified 24-bit Hi-Res FLAC with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics. Qobuz is temporarily disabled (re-enable anytime in settings).",
       "category": "playback",
       "tags": [
+        "arcod",
         "netease",
         "qobuz",
         "hi-res",
@@ -27,11 +28,11 @@
         },
         {
           "name": "audio.source",
-          "why": "Streams audio from NetEase and Qobuz"
+          "why": "Streams audio from ARCOD, NetEase, and optional Qobuz"
         },
         {
           "name": "download.source",
-          "why": "Downloads audio from NetEase and Qobuz"
+          "why": "Downloads audio from ARCOD, NetEase, and optional Qobuz"
         },
         {
           "name": "settings.page",
@@ -40,6 +41,8 @@
         {
           "name": "network",
           "hosts": [
+            "arcod.xyz",
+            "*.arcod.xyz",
             "qbz-mirror.fly.dev",
             "www.qobuz.com",
             "*.qobuz.com",
@@ -49,15 +52,15 @@
             "api.qijieya.cn",
             "*.music.126.net"
           ],
-          "why": "Talks to NetEase, Meting, qbz-mirror, and Qobuz"
+          "why": "Talks to ARCOD, NetEase, Meting, and optional Qobuz"
         }
       ],
       "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-      "changelog": "v4.3.0 (build 40308): Detects qbz-mirror.fly.dev UserUnauthenticated (30s sample outage) immediately and bypasses it for 60s so NetEase gets the full 4.6s budget without wasting 3-4s on dead Qobuz retries (and auto-resumes 24-bit/192kHz Hi-Res once qbz-mirror logs back in). Also bypasses api.qijieya.cn for 120s on PHP error HTML and keeps music.163.com un-bypassed during Qobuz auth outages.",
+      "changelog": "v4.3.0 (build 40309): Adds zero-config ARCOD Hi-Res FLAC (arcod.xyz) with up to 24-bit/192 kHz streaming and downloads, strict Qobuz-schema ISRC/title/artist/duration matching, limit=20 search cap, 4-wide ISRC/niche fallback, 2 KB FLAC STREAMINFO header verification, and automatic 16-bit/alternate-edition fallback. Temporarily disables Qobuz by default (toggle back on anytime with your own token or when qbz-mirror recovers).",
       "repo": "1llusionxD28/hi-res-lossless",
       "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.3.0/extension.zip",
-      "sha256": "99fa47a968af2ae0c1b2618589073fb1f18b7fead3426c84acb1779dd55eed61",
-      "size": 125329,
+      "sha256": "768f75624b92d018e9790e863b18a13ff34b6eff6d98a36714c2c3992466fa27",
+      "size": 128728,
       "icon_url": "https://raw.githubusercontent.com/1llusionxD28/hi-res-lossless/main/aster-logo.png",
       "updated_at": "2027-01-02"
     }

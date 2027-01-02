@@ -8,9 +8,15 @@
 //   - Unicode/accent-folded broad niche search + album fallback
 //   - Smart ISRC master handling (keeps 24-bit Hi-Res remasters)
 //   - Sub-4.6s interactive / 6s ahead budget (no 5s hook kills)
-//   - Single-source unreachable bypass (never locks out both sources)
+//   - Single-source unreachable bypass (never locks out other sources)
+//   - ARCOD Hi-Res FLAC (arcod.xyz, limit max 20) with 2 KB FLAC header check
+//   - Qobuz temporarily disabled by default (re-enable anytime in settings)
 //   - 24-bit Hi-Res preferred first, then 16-bit FLAC, then 320 kbps
 // =====================================================================
+
+var ARCOD_API_BASE = "https://arcod.xyz";
+var ARCOD_STREAM_BASE = "https://api.arcod.xyz";
+var ARCOD_LIMIT = 20;
 
 var QOBUZ_API_BASE = "https://qbz-mirror.fly.dev";
 var QOBUZ_DIRECT_BASE = "https://www.qobuz.com/api.json/0.2";
@@ -39,6 +45,7 @@ var hostCooldownUntil = {};
 var hostDegradedUntil = {};
 var hostUnreachableUntil = {};
 var hostFailCount = {};
+var arcodBadUntil = 0;
 var qDirectBadUntil = 0;
 var qDirectBadCount = 0;
 var qProxyUnauthUntil = 0;
@@ -49,6 +56,8 @@ var TIMEOUT_BYPASS_MS = 30000;
 var CONNECT_ERR_RE = /failed to connect|econnrefused|enetunreach|ehostunreach|unknownhost|connection reset|network is unreachable|no route to host/i;
 
 // Bounded caches
+var arcodCache = {};
+var ARCOD_CACHE_MAX = 300;
 var findCache = {};
 var FIND_CACHE_MAX = 300;
 var directCache = {};
@@ -69,12 +78,16 @@ function boolSetting(key, fallback) {
   return v === undefined || v === null ? fallback : !!v;
 }
 
+function arcodEnabled() {
+  return boolSetting('arcodEnabled', true);
+}
+
 function neteaseEnabled() {
   return boolSetting('netease', true);
 }
 
 function qobuzEnabled() {
-  return boolSetting('qobuzEnabled', true);
+  return boolSetting('qobuzEnabled', false);
 }
 
 function isHttpUrl(url) {
@@ -1007,6 +1020,230 @@ function probeMediaUrl(url, timeout, durMs) {
 }
 
 // ---------------------------------------------------------------------
+// ARCOD (zero-config Hi-Res FLAC via arcod.xyz, limit max 20)
+// ---------------------------------------------------------------------
+function isArcodHealthy() {
+  return arcodBadUntil <= Date.now() && !isHostCoolingDown(ARCOD_API_BASE);
+}
+
+function markArcodBad(reason, ms) {
+  var dur = ms || 60000;
+  var until = Date.now() + dur;
+  if (until > arcodBadUntil) {
+    arcodBadUntil = until;
+    myspoti.log('[Aster] ARCOD bypassed ' + Math.round(dur / 1000) + 's (' + reason + ')');
+  }
+}
+
+function isValidArcodTracksBody(body) {
+  return !!(body && body.success !== false && body.data && body.data.tracks && Array.isArray(body.data.tracks.items));
+}
+
+function parseArcodSearchItems(body, allowUnstreamable) {
+  if (!isValidArcodTracksBody(body)) return [];
+  return parseQobuzSearchItems(body.data, false, allowUnstreamable);
+}
+
+function arcodSearchReq(q, timeoutMs) {
+  return {
+    url: ARCOD_API_BASE + '/api/search?' + myspoti.query({
+      q: q, type: 'track', limit: ARCOD_LIMIT
+    }),
+    headers: { 'Accept': 'application/json' },
+    timeout: clampTimeout(timeoutMs, 2400)
+  };
+}
+
+function arcodStreamReq(itemId, fmt, timeoutMs) {
+  return {
+    url: ARCOD_API_BASE + '/api/player/stream/' + encodeURIComponent(String(itemId)) +
+         '?quality=' + encodeURIComponent(String(fmt)),
+    headers: { 'Accept': 'application/json' },
+    timeout: clampTimeout(timeoutMs, 2800)
+  };
+}
+
+function arcodNicheQueries(track, queries, round1Valid) {
+  var out = [], seen = {};
+  function add(q) {
+    q = String(q || '').replace(/\s+/g, ' ').trim();
+    if (!q || seen[q]) return;
+    seen[q] = true;
+    out.push(q);
+  }
+  var isrc = String((track && track.isrc) || '').trim().toUpperCase();
+  if (isrc) add(isrc);
+  var start = round1Valid ? 1 : 0;
+  for (var i = start; i < queries.length && out.length < 4; i++) {
+    add(queries[i]);
+  }
+  return out;
+}
+
+function runArcodQueries(queries, timeoutMs, seen, pool, stats) {
+  if (!queries.length || !isArcodHealthy()) return false;
+  var reqs = [];
+  for (var i = 0; i < queries.length; i++) {
+    reqs.push(arcodSearchReq(queries[i], timeoutMs));
+  }
+  var resps = httpAll(reqs);
+  var anyOk = false;
+  var rawTotal = 0;
+  for (var j = 0; j < resps.length; j++) {
+    var r = resps[j];
+    if (r && (r.status === 429 || r.status === 503)) {
+      markArcodBad('http-' + r.status, retryAfterMs(r, 30000));
+      break;
+    }
+    if (r && (r.status === 401 || r.status === 403)) {
+      markArcodBad('http-' + r.status, 60000);
+      break;
+    }
+    var body = safeJson(r);
+    if (!isValidArcodTracksBody(body)) continue;
+    anyOk = true;
+    var rawItems = body.data.tracks.items;
+    rawTotal += rawItems.length;
+    var items = parseArcodSearchItems(body, false);
+    for (var k = 0; k < items.length; k++) {
+      if (seen[items[k].id]) continue;
+      seen[items[k].id] = true;
+      pool.push(items[k]);
+    }
+  }
+  if (stats) {
+    stats.ok = stats.ok || anyOk;
+    stats.raw = (stats.raw || 0) + rawTotal;
+  }
+  return anyOk;
+}
+
+function buildArcodMedia(r, body, item, requestedFmt, trackDurMs, isrcMatched, deadline, skipProbe) {
+  if (!r) return null;
+  if (r.status === 429 || r.status === 503) {
+    markArcodBad('http-' + r.status, retryAfterMs(r, 30000));
+    return null;
+  }
+  if (r.status === 401 || r.status === 403) {
+    markArcodBad('http-' + r.status, 60000);
+    return null;
+  }
+  if (r.status !== 200 || !body || !isHttpUrl(body.url)) {
+    if (r.status && r.status !== 404) {
+      myspoti.log('[Aster] ARCOD stream failed id=' + (item ? item.id : '?') + ' st=' + r.status);
+    }
+    return null;
+  }
+  var ct = String(body.mimeType || body.mime_type || '').toLowerCase();
+  var qNum = Number(body.quality != null ? body.quality : requestedFmt) || 0;
+  var isMp3 = qNum === 5 || ct.indexOf('mpeg') >= 0 || ct.indexOf('mp3') >= 0;
+  var fmt = isMp3 ? 'mp3' : 'flac';
+  var initBd;
+  var initSr;
+  if (!isMp3) {
+    if (qNum === 6) {
+      initBd = 16;
+      initSr = 44100;
+    } else if (item && Number(item.maxBitDepth) > 0) {
+      initBd = Number(item.maxBitDepth);
+      initSr = Number(item.maxSampleRate) > 0 ? Number(item.maxSampleRate) : undefined;
+    } else {
+      initBd = (qNum === 27 || qNum === 7) ? 24 : 16;
+    }
+  }
+  var bitDepth = initBd;
+  var sampleRate = initSr;
+  var kbps = isMp3 ? 320 : undefined;
+  var mimeType = isMp3 ? 'audio/mpeg' : mimeForFormat('flac');
+
+  // Verify real FLAC bytes & exact STREAMINFO bit depth/sample rate with a 2 KB Range GET.
+  if (!isMp3 && !skipProbe && deadline - Date.now() >= 650) {
+    var pr = extGet(String(body.url), { 'Range': 'bytes=0-2047', 'Accept': '*/*' },
+                    Math.min(1100, deadline - Date.now() - 120));
+    if (pr && (pr.status === 401 || pr.status === 403 || pr.status === 404 || pr.status >= 500)) {
+      myspoti.log('[Aster] ARCOD play probe failed id=' + (item ? item.id : '?') + ' st=' + pr.status);
+      return null;
+    }
+    if (pr && (pr.status === 200 || pr.status === 206)) {
+      var pInfo = parseProbeResponse(pr, String(body.url), trackDurMs);
+      if (pInfo) {
+        fmt = pInfo.format;
+        mimeType = mimeForFormat(fmt);
+        if (fmt === 'flac') {
+          if (pInfo.bitDepth) bitDepth = pInfo.bitDepth;
+          if (pInfo.sampleRate) sampleRate = pInfo.sampleRate;
+          kbps = undefined;
+        } else {
+          bitDepth = undefined;
+          sampleRate = undefined;
+          kbps = pInfo.kbps || 320;
+        }
+      } else {
+        var pCt = headerValue(pr.headers, 'content-type').toLowerCase();
+        var pCr = /\/(\d+)\s*$/.exec(headerValue(pr.headers, 'content-range'));
+        var pTotal = pCr ? (parseInt(pCr[1], 10) || 0) :
+          (pr.status === 200 ? (parseInt(headerValue(pr.headers, 'content-length') || '0', 10) || 0) : 0);
+        if (pCt.indexOf('text/') === 0 || pCt.indexOf('json') >= 0 || pCt.indexOf('html') >= 0 ||
+            (pTotal > 0 && pTotal < 250000)) {
+          return null;
+        }
+      }
+    }
+  }
+
+  var media = {
+    url: String(body.url),
+    mimeType: mimeType,
+    format: fmt,
+    bitDepth: bitDepth,
+    sampleRate: sampleRate,
+    kbps: kbps,
+    durationMs: trackDurMs || (item && item.duration ? item.duration * 1000 : undefined),
+    provider: 'ARCOD',
+    isrcMatched: !!isrcMatched
+  };
+  if (isHiResMedia(media)) media.provider = 'ARCOD Hi-Res';
+  return media;
+}
+
+function fetchArcodOnce(item, fmt, track, durMs, deadline) {
+  var left = deadline - Date.now();
+  if (!item || !item.id || !isArcodHealthy() || left < 650) return null;
+  var req = arcodStreamReq(item.id, fmt, Math.min(2800, left - 150));
+  var r = extGet(req.url, req.headers, req.timeout);
+  return buildArcodMedia(r, safeJson(r), item, fmt, durMs, sameIsrc(track.isrc, item.isrc), deadline, false);
+}
+
+function fetchArcodBatch(items, fmt, track, durMs, deadline) {
+  if (!items || !items.length || !isArcodHealthy()) return [];
+  var sorted = items.slice().sort(function (a, b) {
+    var td = (Number(b.hiResTier) || 0) - (Number(a.hiResTier) || 0);
+    if (td) return td;
+    return (Number(b.metaBitrate) || 0) - (Number(a.metaBitrate) || 0);
+  });
+  var left = deadline - Date.now();
+  if (left < 650) return [];
+  var timeoutMs = Math.min(2400, left - 150);
+  var reqs = [];
+  for (var i = 0; i < sorted.length; i++) {
+    reqs.push(arcodStreamReq(sorted[i].id, fmt, timeoutMs));
+  }
+  var resps = httpAll(reqs);
+  var medias = [];
+  for (var k = 0; k < sorted.length; k++) {
+    var m = buildArcodMedia(
+      resps[k], safeJson(resps[k]), sorted[k], fmt, durMs,
+      sameIsrc(track.isrc, sorted[k].isrc), deadline, false
+    );
+    if (m) {
+      medias.push(m);
+      if (isHiResMedia(m)) break;
+    }
+  }
+  return medias;
+}
+
+// ---------------------------------------------------------------------
 // Qobuz (direct account token if set, else qbz-api)
 // ---------------------------------------------------------------------
 function qobuzCatalogAppId() {
@@ -1838,36 +2075,50 @@ function neteaseFindTrackForLyrics(track, deadline) {
 // Source order & winner selection
 // ---------------------------------------------------------------------
 function sourceOrder() {
-  var raw = String(myspoti.settings.get('sourcePriority') || 'netease,qobuz').toLowerCase();
+  var rawSetting = myspoti.settings.get('sourcePriority');
+  var raw = String((rawSetting === undefined || rawSetting === null || String(rawSetting).trim() === '')
+    ? 'arcod,netease,qobuz' : rawSetting).toLowerCase();
   var parts = raw.split(','), out = [];
   for (var i = 0; i < parts.length; i++) {
     var p = parts[i].replace(/\s+/g, '');
-    if ((p === 'netease' || p === 'qobuz') && out.indexOf(p) < 0) out.push(p);
+    if ((p === 'arcod' || p === 'netease' || p === 'qobuz') && out.indexOf(p) < 0) out.push(p);
   }
-  if (!out.length) out = ['netease', 'qobuz'];
+  if (!out.length) out = ['arcod', 'netease', 'qobuz'];
+  // Seamlessly activate ARCOD for users upgrading from saved "netease,qobuz" settings.
+  if (arcodEnabled() && out.indexOf('arcod') < 0 && out.indexOf('qobuz') >= 0) {
+    if (!qobuzEnabled() && raw.replace(/\s+/g, '') === 'netease,qobuz') {
+      out = ['arcod', 'netease', 'qobuz'];
+    } else {
+      out.splice(out.indexOf('qobuz'), 0, 'arcod');
+    }
+  }
   return out;
 }
 
-function chooseWinner(nMedia, qMedia, order, prefFmt) {
-  if (nMedia && !qMedia) return nMedia;
-  if (qMedia && !nMedia) return qMedia;
-  if (!nMedia && !qMedia) return null;
-
+function chooseBestMedia(bySource, order, prefFmt) {
+  var list = [];
+  for (var i = 0; i < order.length; i++) {
+    var m = bySource[order[i]];
+    if (m) list.push(m);
+  }
+  if (!list.length) return null;
+  var best = list[0];
   var wantLossless = String(prefFmt) !== '5';
   var want24Bit = String(prefFmt) === '27' || String(prefFmt) === '7';
   var cross24Bit = want24Bit && boolSetting('prefer24Bit', true);
-  var first = order[0] === 'qobuz' ? qMedia : nMedia;
-  var second = order[0] === 'qobuz' ? nMedia : qMedia;
+  for (var j = 1; j < list.length; j++) {
+    var cand = list[j];
+    if (cross24Bit) {
+      if (mediaTier(cand) > mediaTier(best)) best = cand;
+    } else if (wantLossless && best.format !== 'flac' && cand.format === 'flac') {
+      best = cand;
+    }
+  }
+  return best;
+}
 
-  if (cross24Bit) {
-    var t1 = mediaTier(first);
-    var t2 = mediaTier(second);
-    return t2 > t1 ? second : first;
-  }
-  if (wantLossless && first.format !== 'flac' && second.format === 'flac') {
-    return second;
-  }
-  return first;
+function chooseWinner(nMedia, qMedia, order, prefFmt) {
+  return chooseBestMedia({ netease: nMedia, qobuz: qMedia }, order, prefFmt);
 }
 
 function fetchQobuzOnce(item, isDirect, cred, fmt, intent, track, durMs, timeoutMs) {
@@ -2042,9 +2293,10 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var totalBudget = budgetMs || (isAhead ? 6000 : 4600);
   var deadline = Date.now() + totalBudget;
   var order = sourceOrder();
+  var useArcod = order.indexOf('arcod') >= 0 && arcodEnabled();
   var useNetease = order.indexOf('netease') >= 0 && neteaseEnabled();
   var useQobuz = order.indexOf('qobuz') >= 0 && qobuzEnabled();
-  if (!useNetease && !useQobuz) return null;
+  if (!useArcod && !useNetease && !useQobuz) return null;
 
   var wantLossless = String(prefFmt) !== '5';
   var want24Bit = String(prefFmt) === '27' || String(prefFmt) === '7';
@@ -2057,11 +2309,13 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var mHit = cacheGet(mediaCache, mKey);
   if (mHit && mHit.media) return mHit.media;
 
+  var aKey = 'a|' + baseKey;
   var nKey = 'n|' + baseKey;
   var qKey = 'q|' + baseKey;
   var dKey = 'd|' + baseKey;
   var durMs = trackDurationMs(track);
 
+  var aItem = null, aAlts = [], aMissCached = false, aSearchOk = false, aBroadTried = false;
   var nItem = null, nAlts = [], nMissCached = false, nCloudError = false, nSearchOk = false;
   var qItem = null, qAlts = [], qMissCached = false, qIsDirect = false;
   var qSearchOk = false, qProxySearchOk = false;
@@ -2070,11 +2324,22 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var cred = useQobuz ? qobuzDirectCreds() : null;
   var qSearchHost = QOBUZ_DIRECT_BASE;
   var qStreamHost = cred ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE;
+  var aSearchDegraded = isHostDegraded(ARCOD_API_BASE);
   var nSearchDegraded = isHostDegraded(NETEASE_SEARCH_URL);
   var qSearchDegraded = isHostDegraded(qSearchHost);
   var qStreamDegraded = isHostDegraded(qStreamHost);
   var nStreamDegraded = isHostDegraded(METING_INSTANCES[0]);
 
+  if (useArcod) {
+    var aHit = cacheGet(arcodCache, aKey);
+    if (aHit) {
+      if (aHit.miss) aMissCached = true;
+      else {
+        aItem = aHit.track;
+        aAlts = aHit.alts || (aHit.alt ? [aHit.alt] : []);
+      }
+    }
+  }
   if (useNetease) {
     var nHit = cacheGet(neteaseCache, nKey);
     if (nHit) {
@@ -2107,36 +2372,46 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     }
   }
 
-  // Anti-deadlock bypass: only skip an unreachable source when the OTHER source is reachable.
+  // Anti-deadlock bypass: only skip an unreachable source when another source is reachable.
   var qUnauth = !cred && isProxyUnauth();
   if (qUnauth && !qIsDirect) {
     qItem = null;
     qAlts = [];
   }
+  var aHealthy = useArcod && isArcodHealthy() &&
+    !isHostCoolingDown(ARCOD_STREAM_BASE) && !isHostUnreachable(ARCOD_API_BASE);
   var nCanCover = useNetease &&
     !isHostCoolingDown(NETEASE_SEARCH_URL) && !isHostUnreachable(NETEASE_SEARCH_URL) &&
     !isHostCoolingDown(METING_INSTANCES[0]) && !isHostUnreachable(METING_INSTANCES[0]);
   var qSearchCanDirect = !qUnauth && canUseDirectCatalog();
-  var qProxyBlocked = qUnauth || isHostCoolingDown(QOBUZ_API_BASE) || (isHostUnreachable(QOBUZ_API_BASE) && nCanCover);
+  var qProxyBlocked = qUnauth || isHostCoolingDown(QOBUZ_API_BASE) || (isHostUnreachable(QOBUZ_API_BASE) && (nCanCover || aHealthy));
   var qSearchCanProxy = !cred && !qProxyBlocked;
   var qSearchReachable = qSearchCanDirect || qSearchCanProxy;
   var qCanCover = useQobuz && !qUnauth && (qSearchCanDirect || (!cred && !isHostCoolingDown(QOBUZ_API_BASE) && !isHostUnreachable(QOBUZ_API_BASE))) &&
     !isHostCoolingDown(qStreamHost) && !isHostUnreachable(qStreamHost);
-  var bypassNeteaseSearch = isHostUnreachable(NETEASE_SEARCH_URL) && qCanCover;
-  var bypassQobuzSearch = qUnauth || ((!qSearchReachable || (isHostUnreachable(qStreamHost) && nCanCover)) && nCanCover);
+  var otherCanCoverN = aHealthy || qCanCover;
+  var otherCanCoverQ = aHealthy || nCanCover;
+  var bypassArcodSearch = !isArcodHealthy() || (isHostUnreachable(ARCOD_API_BASE) && (nCanCover || qCanCover));
+  var bypassNeteaseSearch = isHostUnreachable(NETEASE_SEARCH_URL) && otherCanCoverN;
+  var bypassQobuzSearch = qUnauth || ((!qSearchReachable || (isHostUnreachable(qStreamHost) && otherCanCoverQ)) && otherCanCoverQ);
 
   // Round 1: parallel search for any uncached, non-bypassed source
   var searchReqs = [];
   var searchKinds = [];
+  var needASearch = useArcod && !aItem && !aMissCached && !bypassArcodSearch;
   var needNSearch = useNetease && !nItem && !nMissCached && !bypassNeteaseSearch;
   var needQSearch = useQobuz && !qItem && !qMissCached && !bypassQobuzSearch;
-  var bothR1 = needNSearch && needQSearch;
+  var multiR1 = (needASearch ? 1 : 0) + (needNSearch ? 1 : 0) + (needQSearch ? 1 : 0) >= 2;
   var qProxyR1 = needQSearch && !qSearchCanDirect && qSearchCanProxy;
   var qProxyTried = false;
-  var r1Cap = qProxyR1 ? (isAhead ? 3400 : (bothR1 ? 2600 : 2800)) : (isAhead ? 2400 : (bothR1 ? 1850 : 1800));
-  var r1Reserve = qProxyR1 ? (isAhead ? 2200 : 1600) : (isAhead ? 2000 : (bothR1 ? 2300 : 2500));
+  var r1Cap = qProxyR1 ? (isAhead ? 3400 : (multiR1 ? 2600 : 2800)) : (isAhead ? 2400 : (multiR1 ? 1850 : 1800));
+  var r1Reserve = qProxyR1 ? (isAhead ? 2200 : 1600) : (isAhead ? 2000 : (multiR1 ? 2200 : 2400));
   var r1Timeout = Math.min(r1Cap, Math.max(800, deadline - Date.now() - r1Reserve));
 
+  if (needASearch) {
+    searchReqs.push(arcodSearchReq(queries[0], aSearchDegraded ? Math.min(1400, r1Timeout) : r1Timeout));
+    searchKinds.push('arcod');
+  }
   if (needNSearch) {
     searchReqs.push({
       url: NETEASE_SEARCH_URL + '?' + myspoti.query({
@@ -2168,7 +2443,29 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     var searchResps = httpAll(searchReqs);
     for (var s = 0; s < searchKinds.length; s++) {
       var sr = searchResps[s];
-      if (searchKinds[s] === 'netease') {
+      if (searchKinds[s] === 'arcod') {
+        if (sr && (sr.status === 429 || sr.status === 503)) {
+          markArcodBad('http-' + sr.status, retryAfterMs(sr, 30000));
+        } else if (sr && (sr.status === 401 || sr.status === 403)) {
+          markArcodBad('http-' + sr.status, 60000);
+        } else {
+          var aBody = safeJson(sr);
+          if (isValidArcodTracksBody(aBody)) {
+            aSearchOk = true;
+            var aItems = parseArcodSearchItems(aBody, false);
+            var aBest = pickBestTracks(track, aItems, preferHiRes);
+            aItem = aBest.primary;
+            aAlts = aBest.alts;
+            if (aItem) {
+              cachePut(arcodCache, ARCOD_CACHE_MAX, aKey, { track: aItem, alt: aBest.alt, alts: aAlts });
+            } else if (aBody.data.tracks.items.length > 0) {
+              myspoti.log('[Aster] ARCOD search miss raw=' + aBody.data.tracks.items.length + ' q=' + queries[0]);
+            }
+          } else if (sr && !sr.error) {
+            myspoti.log('[Aster] ARCOD search invalid st=' + sr.status + ' q=' + queries[0]);
+          }
+        }
+      } else if (searchKinds[s] === 'netease') {
         var np = parseNeteaseSearchResp(sr);
         if (np.ok) nSearchOk = true;
         else nCloudError = true;
@@ -2226,10 +2523,31 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     }
   }
 
+  // ARCOD fast parallel niche + ISRC retry when Round 1 missed (limit max 20).
+  var preNTier = nItem ? (Number(nItem.hiResTier) || 0) : 0;
+  var aNeedBroad = useArcod && !aItem && !aMissCached && !bypassArcodSearch && isArcodHealthy() &&
+    (!nItem || (preferHiRes && preNTier < 2));
+  if (aNeedBroad && deadline - Date.now() >= (isAhead ? 2000 : 2100)) {
+    var aBroadQs = arcodNicheQueries(track, queries, aSearchOk);
+    if (aBroadQs.length) {
+      aBroadTried = true;
+      var aBroadPool = [], aBroadSeen = {};
+      var aBroadStats = { ok: false, raw: 0 };
+      var aBroadTo = Math.min(isAhead ? 2000 : 1400, Math.max(600, deadline - Date.now() - (isAhead ? 1600 : 1700)));
+      runArcodQueries(aBroadQs, aBroadTo, aBroadSeen, aBroadPool, aBroadStats);
+      if (aBroadStats.ok) aSearchOk = true;
+      var abBest = pickBestTracks(track, aBroadPool, preferHiRes);
+      if (abBest.primary) {
+        aItem = abBest.primary;
+        aAlts = abBest.alts;
+        cachePut(arcodCache, ARCOD_CACHE_MAX, aKey, { track: aItem, alt: abBest.alt, alts: aAlts });
+      }
+    }
+  }
+
   // Because www.qobuz.com answers in ~350-650ms with zero load on qbz-api, run a 4-wide
   // parallel niche search right after Round 1 on BOTH tapped searches and ahead prefetches
   // whenever queries[0] missed and NetEase isn't already 24-bit Hi-Res.
-  var preNTier = nItem ? (Number(nItem.hiResTier) || 0) : 0;
   var broadReserve = isAhead ? 1800 : 1900;
   var canBroadNow = (dqValid || !isHostDegraded(qSearchHost)) && canUseDirectCatalog();
   if (useQobuz && !qItem && !qMissCached && !bypassQobuzSearch && canBroadNow &&
@@ -2306,34 +2624,50 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
 
   // Round 2: smart parallel stream resolution (NetEase sends Range: bytes=0-2047 so
   // auto-followed 302 redirects fetch only 2 KB instead of a 50 MB FLAC!)
+  var aMedia = null, aTriedFmt = '';
   var nMedia = null, pendingNeteaseUrl = '';
   var qMedia = null, qTriedFmt = '', qSawSample = false;
+  var aTier = aItem ? (Number(aItem.hiResTier) || 0) : 0;
   var nTier = nItem ? (Number(nItem.hiResTier) || 0) : 0;
   var qTier = qItem ? (Number(qItem.hiResTier) || 0) : 0;
+  var aStreamDegraded = isHostDegraded(ARCOD_API_BASE);
   var nDurMs = durMs || (nItem && nItem.duration ? nItem.duration * 1000 : 0);
   var resolveReqs = [];
   var resolveKinds = [];
   var neteaseReqUrl = '';
   var r2Left = deadline - Date.now();
+  var callArcodR2 = !!(aItem && isArcodHealthy());
   var callNeteaseR2 = !!nItem;
   var callQobuzR2 = !!qItem;
+  var triedArcodR2 = false;
   var triedNeteaseR2 = false;
   var triedQobuzR2 = false;
   var br1 = wantLossless ? neteaseLosslessBr(METING_INSTANCES[0]) : '320';
 
   // Skip the lower-tier source ONLY when the Hi-Res source's host is currently healthy.
-  if (preferHiRes && nItem && qItem) {
-    if (nTier >= 2 && qTier < 2 && order[0] === 'netease' && !nStreamDegraded) {
-      callQobuzR2 = false;
-    } else if (qTier >= 2 && nTier < 2 && !qStreamDegraded) {
-      callNeteaseR2 = false;
+  if (preferHiRes) {
+    if (aItem && callArcodR2 && aTier >= 2 && !aStreamDegraded) {
+      if (nItem && nTier < 2) callNeteaseR2 = false;
+      if (qItem && qTier < 2) callQobuzR2 = false;
+    } else if (nItem && nTier >= 2 && order[0] === 'netease' && !nStreamDegraded) {
+      if (aItem && aTier < 2) callArcodR2 = false;
+      if (qItem && qTier < 2) callQobuzR2 = false;
+    } else if (qItem && qTier >= 2 && !qStreamDegraded) {
+      if (aItem && aTier < 2) callArcodR2 = false;
+      if (nItem && nTier < 2) callNeteaseR2 = false;
     }
   }
 
-  var bothR2 = callNeteaseR2 && callQobuzR2;
-  var r2Cap = isAhead ? 4600 : (bothR2 ? 2200 : 4200);
+  var multiR2 = (callArcodR2 ? 1 : 0) + (callNeteaseR2 ? 1 : 0) + (callQobuzR2 ? 1 : 0) >= 2;
+  var r2Cap = isAhead ? 4600 : (multiR2 ? 2200 : 4200);
   var r2Timeout = Math.min(r2Cap, Math.max(600, r2Left - 250));
 
+  if (callArcodR2 && r2Left >= 700) {
+    triedArcodR2 = true;
+    aTriedFmt = String(prefFmt);
+    resolveReqs.push(arcodStreamReq(aItem.id, prefFmt, r2Timeout));
+    resolveKinds.push('arcod');
+  }
   if (callNeteaseR2 && r2Left >= 700) {
     triedNeteaseR2 = true;
     neteaseReqUrl = neteaseUrlFor(METING_INSTANCES[0], nItem.id, br1);
@@ -2368,7 +2702,12 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     var resolveResps = httpAll(resolveReqs);
     for (var k = 0; k < resolveKinds.length; k++) {
       var rr = resolveResps[k];
-      if (resolveKinds[k] === 'netease') {
+      if (resolveKinds[k] === 'arcod') {
+        aMedia = buildArcodMedia(
+          rr, safeJson(rr), aItem, prefFmt, durMs,
+          sameIsrc(track.isrc, aItem.isrc), deadline, false
+        );
+      } else if (resolveKinds[k] === 'netease') {
         var nr = parseNeteaseStreamResp(rr, neteaseReqUrl, nDurMs, nItem);
         nMedia = nr.media;
         pendingNeteaseUrl = nr.pendingUrl;
@@ -2397,23 +2736,60 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
 
   // If NetEase answered with a 302 Location (runtime didn't follow redirects), probe it now (2 KB).
   if (pendingNeteaseUrl && !nMedia) {
-    var qAlreadyBest = qMedia && (isHiResMedia(qMedia) || (!want24Bit && qMedia.format === 'flac'));
-    var nCanBeatQ = !qMedia || !isHiResMedia(qMedia) || nTier >= 2;
-    var skipProbe = qAlreadyBest && (order[0] !== 'netease' || !nCanBeatQ);
+    var otherAlreadyBest = (aMedia && (isHiResMedia(aMedia) || (!want24Bit && aMedia.format === 'flac'))) ||
+                           (qMedia && (isHiResMedia(qMedia) || (!want24Bit && qMedia.format === 'flac')));
+    var nCanBeatOther = (!aMedia || !isHiResMedia(aMedia) || nTier >= 2) &&
+                        (!qMedia || !isHiResMedia(qMedia) || nTier >= 2);
+    var skipProbe = otherAlreadyBest && (order[0] !== 'netease' || !nCanBeatOther);
     var pLeft = deadline - Date.now() - 180;
     if (!skipProbe && pLeft >= 600) {
-      var pTimeout = qAlreadyBest ? Math.min(1500, pLeft) : Math.min(2200, pLeft);
+      var pTimeout = otherAlreadyBest ? Math.min(1500, pLeft) : Math.min(2200, pLeft);
       nMedia = probePendingNetease(pendingNeteaseUrl, nDurMs, pTimeout, nItem);
     }
   }
 
-  // Smart fallback if Round 2 skipped Qobuz and NetEase missed or downgraded.
+  // Smart fallback if Round 2 skipped ARCOD and other sources missed or downgraded.
+  if (!triedArcodR2 && aItem && isArcodHealthy() && deadline - Date.now() >= 700) {
+    var bestSoFar = chooseBestMedia({ netease: nMedia, qobuz: qMedia }, order, prefFmt);
+    var needArcod = !bestSoFar ||
+      (preferHiRes && !isHiResMedia(bestSoFar) && aTier >= 2) ||
+      (wantLossless && bestSoFar.format !== 'flac' && aTier >= 1);
+    if (needArcod) {
+      triedArcodR2 = true;
+      aTriedFmt = String(prefFmt);
+      aMedia = fetchArcodOnce(aItem, prefFmt, track, durMs, deadline);
+    }
+  }
+
+  // Parallel retry of up to 3 alternate ARCOD Hi-Res editions if primary failed or downgraded.
+  if (triedArcodR2 && (!aMedia || (preferHiRes && !isHiResMedia(aMedia))) &&
+      aAlts.length && isArcodHealthy() && deadline - Date.now() >= 700) {
+    var nAlreadyHR = nMedia && isHiResMedia(nMedia) && order[0] === 'netease';
+    if (!nAlreadyHR) {
+      var aHiResAlts = [];
+      for (var aa = 0; aa < aAlts.length && aHiResAlts.length < 3; aa++) {
+        if ((Number(aAlts[aa].hiResTier) || 0) >= 2 || (!aMedia && !nMedia && !qMedia)) {
+          aHiResAlts.push(aAlts[aa]);
+        }
+      }
+      if (aHiResAlts.length) {
+        var aAltMedias = fetchArcodBatch(aHiResAlts, prefFmt, track, durMs, deadline);
+        var bestAAlt = bestMediaOf(aAltMedias);
+        if (bestAAlt && (!aMedia || isHiResMedia(bestAAlt))) {
+          aMedia = bestAAlt;
+        }
+      }
+    }
+  }
+
+  // Smart fallback if Round 2 skipped Qobuz and other sources missed or downgraded.
   qStreamHost = (qIsDirect && cred) ? QOBUZ_DIRECT_BASE : QOBUZ_API_BASE;
   qStreamDegraded = isHostDegraded(qStreamHost);
   if (!triedQobuzR2 && qItem && deadline - Date.now() >= 700) {
-    var needQobuz = !nMedia ||
-      (preferHiRes && !isHiResMedia(nMedia) && qTier >= 2) ||
-      (wantLossless && nMedia.format !== 'flac' && qTier >= 1);
+    var bestBeforeQ = chooseBestMedia({ arcod: aMedia, netease: nMedia }, order, prefFmt);
+    var needQobuz = !bestBeforeQ ||
+      (preferHiRes && !isHiResMedia(bestBeforeQ) && qTier >= 2) ||
+      (wantLossless && bestBeforeQ.format !== 'flac' && qTier >= 1);
     if (needQobuz) {
       triedQobuzR2 = true;
       qTriedFmt = String(prefFmt);
@@ -2427,14 +2803,15 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   // Parallel retry of up to 3 alternate Qobuz Hi-Res editions if the primary edition
   // downgraded to 16-bit or returned a restriction/error (e.g. Sparks, Here, Blinding Lights).
   var qUnauthNow = !qIsDirect && isProxyUnauth();
-  var nAlreadyHiResPrimary = nMedia && isHiResMedia(nMedia) && order[0] === 'netease';
-  if (!nAlreadyHiResPrimary && preferHiRes && triedQobuzR2 &&
+  var alreadyHiResPrimary = (aMedia && isHiResMedia(aMedia) && order[0] === 'arcod') ||
+                            (nMedia && isHiResMedia(nMedia) && order[0] === 'netease');
+  if (!alreadyHiResPrimary && preferHiRes && triedQobuzR2 &&
       (!qMedia || !isHiResMedia(qMedia)) &&
       qAlts.length && !qUnauthNow && !isHostCoolingDown(qStreamHost) &&
       deadline - Date.now() >= 650) {
     var hiResAlts = [];
     for (var qa = 0; qa < qAlts.length && hiResAlts.length < 3; qa++) {
-      if ((Number(qAlts[qa].hiResTier) || 0) >= 2 || (!qMedia && !nMedia)) {
+      if ((Number(qAlts[qa].hiResTier) || 0) >= 2 || (!qMedia && !nMedia && !aMedia)) {
         hiResAlts.push(qAlts[qa]);
       }
     }
@@ -2451,9 +2828,10 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     }
   }
 
-  // Smart fallback if Round 2 skipped NetEase and Qobuz missed or returned lossy.
+  // Smart fallback if Round 2 skipped NetEase and ARCOD/Qobuz missed or returned lossy.
   if (!triedNeteaseR2 && nItem && deadline - Date.now() >= 800) {
-    var needNetease = !qMedia || (wantLossless && qMedia.format !== 'flac');
+    var bestBeforeN = chooseBestMedia({ arcod: aMedia, qobuz: qMedia }, order, prefFmt);
+    var needNetease = !bestBeforeN || (wantLossless && bestBeforeN.format !== 'flac');
     if (needNetease) {
       triedNeteaseR2 = true;
       nMedia = fetchNeteaseOnce(nItem, METING_INSTANCES[0], br1, nDurMs, deadline);
@@ -2462,7 +2840,8 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
 
   function finish(media) {
     if (media) {
-      var partial = (useQobuz && !qItem && !qSearchOk && !qMissCached) ||
+      var partial = (useArcod && !aItem && !aSearchOk && !aMissCached) ||
+                    (useQobuz && !qItem && !qSearchOk && !qMissCached) ||
                     (useNetease && !nItem && !nSearchOk && !nMissCached);
       if (isHiResMedia(media) || !partial) {
         cachePut(mediaCache, MEDIA_CACHE_MAX, mKey, { media: media, expires: Date.now() + MEDIA_CACHE_TTL_MS });
@@ -2471,10 +2850,34 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     return media;
   }
 
-  var winner = chooseWinner(nMedia, qMedia, order, prefFmt);
+  var winner = chooseBestMedia({ arcod: aMedia, netease: nMedia, qobuz: qMedia }, order, prefFmt);
   if (winner) return finish(winner);
 
-  // Round 3 (fallback only — runs ONLY when neither source returned a playable stream yet)
+  // Round 3 (fallback only — runs ONLY when no source returned a playable stream yet)
+  if (aItem && !aMedia && isArcodHealthy() && String(prefFmt) === '27' && deadline - Date.now() >= 850) {
+    aMedia = fetchArcodOnce(aItem, '6', track, durMs, deadline);
+    if (aMedia) return finish(aMedia);
+  }
+  if (useArcod && !aItem && !aMissCached && isArcodHealthy() && !aBroadTried && deadline - Date.now() >= 1300) {
+    var aR3Qs = arcodNicheQueries(track, queries, aSearchOk);
+    if (aR3Qs.length) {
+      aBroadTried = true;
+      var aR3Pool = [], aR3Seen = {}, aR3Stats = { ok: false, raw: 0 };
+      runArcodQueries(aR3Qs, Math.min(1800, deadline - Date.now() - 400), aR3Seen, aR3Pool, aR3Stats);
+      if (aR3Stats.ok) aSearchOk = true;
+      var aR3Best = pickBestTracks(track, aR3Pool, preferHiRes);
+      if (aR3Best.primary) {
+        aItem = aR3Best.primary;
+        aAlts = aR3Best.alts;
+        cachePut(arcodCache, ARCOD_CACHE_MAX, aKey, { track: aItem, alt: aR3Best.alt, alts: aAlts });
+        aMedia = fetchArcodOnce(aItem, prefFmt, track, durMs, deadline);
+        if (aMedia) return finish(aMedia);
+      }
+    }
+  }
+  if (useArcod && !aItem && !aMissCached && aSearchOk && aBroadTried) {
+    cachePut(arcodCache, ARCOD_CACHE_MAX, aKey, { miss: true, expires: Date.now() + MISS_TTL_MS });
+  }
   // On qbz-mirror, format_id=27 already auto-downgrades to 7/6, so only retry sequential formats
   // when using a direct account token, when a sample was returned, or when no format was tried yet.
   if (qItem && !qMedia && !qUnauthNow && (qIsDirect || qSawSample || !qTriedFmt) &&
@@ -2692,9 +3095,14 @@ function neteaseLyrics(track, deadline) {
 // Hooks
 // ---------------------------------------------------------------------
 myspoti.provide('status', function () {
+  var aOn = arcodEnabled();
   var nOn = neteaseEnabled();
   var qOn = qobuzEnabled();
+  if (aOn && isArcodHealthy()) return { live: true };
   if (nOn) return { live: true };
+  if (aOn && !qOn) {
+    return { live: false, detail: 'ARCOD temporarily bypassed (rate limit or error)' };
+  }
   if (qOn) {
     if (qobuzDirectCreds()) return { live: true };
     if (isProxyUnauth()) {
@@ -2725,6 +3133,7 @@ myspoti.provide('lyrics', function (track) {
     var deadline = Date.now() + 2500;
     var order = sourceOrder();
     for (var i = 0; i < order.length; i++) {
+      if (order[i] === 'arcod') continue;
       var res = order[i] === 'netease'
         ? neteaseLyrics(track, deadline)
         : qobuzLyrics(track, deadline);

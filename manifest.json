@@ -2,12 +2,13 @@
   "id": "com.ullujan.multisource",
   "name": "Aster",
   "version": "4.3.0",
-  "versionCode": 40308,
+  "versionCode": 40309,
   "apiVersion": 1,
   "author": "Ullujan @1llusionxD",
-  "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
+  "description": "Fast ARCOD Hi-Res & NetEase streaming and downloads, prioritizing verified 24-bit Hi-Res FLAC with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics. Qobuz is temporarily disabled (re-enable anytime in settings).",
   "category": "playback",
   "tags": [
+    "arcod",
     "netease",
     "qobuz",
     "hi-res",
@@ -19,7 +20,7 @@
   "main": "main.js",
   "icon": "aster-logo.png",
   "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-  "whatsNew": "v4.3.0 (build 40308): Detects qbz-mirror.fly.dev UserUnauthenticated (30s sample outage) immediately and bypasses it for 60s so NetEase gets the full 4.6s budget without wasting 3-4s on dead Qobuz retries (and auto-resumes 24-bit/192kHz Hi-Res once qbz-mirror logs back in). Also bypasses api.qijieya.cn for 120s on PHP error HTML and keeps music.163.com un-bypassed during Qobuz auth outages.",
+  "whatsNew": "v4.3.0 (build 40309): Adds zero-config ARCOD Hi-Res FLAC (arcod.xyz) with up to 24-bit/192 kHz streaming and downloads, strict Qobuz-schema ISRC/title/artist/duration matching, limit=20 search cap, 4-wide ISRC/niche fallback, 2 KB FLAC STREAMINFO header verification, and automatic 16-bit/alternate-edition fallback. Temporarily disables Qobuz by default (toggle back on anytime with your own token or when qbz-mirror recovers).",
   "actions": [
     {
       "name": "lyrics.provide",
@@ -27,11 +28,11 @@
     },
     {
       "name": "audio.source",
-      "why": "Streams audio from NetEase and Qobuz"
+      "why": "Streams audio from ARCOD, NetEase, and optional Qobuz"
     },
     {
       "name": "download.source",
-      "why": "Downloads audio from NetEase and Qobuz"
+      "why": "Downloads audio from ARCOD, NetEase, and optional Qobuz"
     },
     {
       "name": "settings.page",
@@ -40,6 +41,8 @@
     {
       "name": "network",
       "hosts": [
+        "arcod.xyz",
+        "*.arcod.xyz",
         "qbz-mirror.fly.dev",
         "www.qobuz.com",
         "*.qobuz.com",
@@ -49,7 +52,7 @@
         "api.qijieya.cn",
         "*.music.126.net"
       ],
-      "why": "Talks to NetEase, Meting, qbz-mirror, and Qobuz"
+      "why": "Talks to ARCOD, NetEase, Meting, and optional Qobuz"
     }
   ],
   "settings": [
@@ -57,29 +60,36 @@
       "key": "sourcePriority",
       "type": "text",
       "label": "Source order",
-      "description": "Comma-separated: netease, qobuz. Used as the primary order and tie-breaker when both offer the same quality tier.",
-      "default": "netease,qobuz"
+      "description": "Comma-separated: arcod, netease, qobuz. Used as the primary order and tie-breaker when sources offer the same quality tier.",
+      "default": "arcod,netease,qobuz"
     },
     {
       "key": "prefer24Bit",
       "type": "toggle",
       "label": "Prefer 24-bit Hi-Res first",
-      "description": "When Hi-Res or 24-bit is selected, pick 24-bit Hi-Res from whichever source has it; ties go to your first source (NetEase).",
+      "description": "When Hi-Res or 24-bit is selected, pick 24-bit Hi-Res from whichever source has it; ties go to your first source (ARCOD).",
+      "default": true
+    },
+    {
+      "key": "arcodEnabled",
+      "type": "toggle",
+      "label": "Use ARCOD (Hi-Res FLAC)",
+      "description": "Zero-config 24-bit/192 kHz and 16-bit FLAC through arcod.xyz with FLAC header verification.",
       "default": true
     },
     {
       "key": "netease",
       "type": "toggle",
       "label": "Use NetEase",
-      "description": "Zero-config NetEase Hi-Res/lossless/320 kbps through public Meting instances.",
+      "description": "Zero-config NetEase lossless/320 kbps fallback and synced lyrics through public Meting instances.",
       "default": true
     },
     {
       "key": "qobuzEnabled",
       "type": "toggle",
-      "label": "Use Qobuz",
-      "description": "Zero-config Qobuz through qbz-mirror, or directly with your own account token below.",
-      "default": true
+      "label": "Use Qobuz (temporarily disabled)",
+      "description": "Disabled by default while qbz-mirror is unauthenticated. Turn back on anytime with your own Qobuz account token below.",
+      "default": false
     },
     {
       "key": "quality",
