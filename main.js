@@ -10,6 +10,8 @@
 //   - Sub-4.6s interactive / 6s ahead budget (no 5s hook kills)
 //   - Single-source unreachable bypass (never locks out other sources)
 //   - ARCOD Hi-Res FLAC (arcod.xyz, limit max 20) with 2 KB FLAC header check
+//   - Enhanced NetEase lossless/24-bit FLAC via ncm.squid.wtf/api (with
+//     music.163.com & Meting fallbacks, Jio-safe search + lyrics)
 //   - Qobuz temporarily disabled by default (re-enable anytime in settings)
 //   - 24-bit Hi-Res preferred first, then 16-bit FLAC, then 320 kbps
 // =====================================================================
@@ -17,6 +19,8 @@
 var ARCOD_API_BASE = "https://arcod.xyz";
 var ARCOD_STREAM_BASE = "https://api.arcod.xyz";
 var ARCOD_LIMIT = 20;
+
+var NCM_API_BASE = "https://ncm.squid.wtf/api";
 
 var QOBUZ_API_BASE = "https://qbz-mirror.fly.dev";
 var QOBUZ_DIRECT_BASE = "https://www.qobuz.com/api.json/0.2";
@@ -46,6 +50,8 @@ var hostDegradedUntil = {};
 var hostUnreachableUntil = {};
 var hostFailCount = {};
 var arcodBadUntil = 0;
+var ncmBadUntil = 0;
+var ncmSearchBadUntil = 0;
 var qDirectBadUntil = 0;
 var qDirectBadCount = 0;
 var qProxyUnauthUntil = 0;
@@ -2007,6 +2013,175 @@ function probePendingNetease(rawUrl, durMs, timeoutMs, nItem) {
   return null;
 }
 
+// ---------------------------------------------------------------------
+// Enhanced NetEase backend via ncm.squid.wtf/api (zero-config FLAC + 24-bit)
+// ---------------------------------------------------------------------
+function isNcmHealthy() {
+  return ncmBadUntil <= Date.now() && !isHostCoolingDown(NCM_API_BASE);
+}
+
+function isNcmSearchHealthy() {
+  return ncmSearchBadUntil <= Date.now() && !isHostCoolingDown(NCM_API_BASE);
+}
+
+function markNcmBad(reason, ms) {
+  var dur = ms || 60000;
+  var until = Date.now() + dur;
+  if (until > ncmBadUntil) {
+    ncmBadUntil = until;
+    myspoti.log('[Aster] ncm.squid.wtf stream bypassed ' + Math.round(dur / 1000) + 's (' + reason + ')');
+  }
+}
+
+function markNcmSearchBad(reason, ms) {
+  var dur = ms || 30000;
+  var until = Date.now() + dur;
+  if (until > ncmSearchBadUntil) {
+    ncmSearchBadUntil = until;
+    myspoti.log('[Aster] ncm.squid.wtf search bypassed ' + Math.round(dur / 1000) + 's (' + reason + ')');
+  }
+}
+
+function ncmSearchReq(q, limit, timeoutMs) {
+  return {
+    url: NCM_API_BASE + '/cloudsearch?' + myspoti.query({
+      keywords: q, type: 1, limit: limit || NETEASE_LIMIT
+    }),
+    headers: { 'Accept': 'application/json' },
+    timeout: clampTimeout(timeoutMs, 2200)
+  };
+}
+
+function ncmUrlReq(songId, br, timeoutMs) {
+  return {
+    url: NCM_API_BASE + '/song/url?' + myspoti.query({
+      id: songId, br: br || 999000
+    }),
+    headers: { 'Accept': 'application/json' },
+    timeout: clampTimeout(timeoutMs, 2200)
+  };
+}
+
+function parseNcmSongUrlResp(r) {
+  if (!r || r.error) return null;
+  if (r.status === 429 || r.status === 503) {
+    markNcmBad('http-' + r.status, retryAfterMs(r, 30000));
+    return null;
+  }
+  if (r.status === 403 || r.status === 401) {
+    markNcmBad('http-' + r.status, 60000);
+    return null;
+  }
+  if (r.status !== 200) return null;
+  var body = null;
+  try { body = r.json(); } catch (e) { return null; }
+  if (!body) return null;
+  if (body.code === -460 || body.code === -462) {
+    markNcmBad('code-' + body.code, 60000);
+    return null;
+  }
+  var arr = body.data;
+  if (!Array.isArray(arr) || !arr.length) return null;
+  var it = arr[0];
+  if (!it || (it.code !== undefined && it.code !== 200)) return null;
+  if (it.freeTrialInfo) return null;
+  var rawUrl = String(it.url || '').trim();
+  if (!isHttpUrl(rawUrl)) return null;
+  var size = Number(it.size) || 0;
+  if (size > 0 && size < 250000) return null;
+  return {
+    url: upgradeCdnUrl(rawUrl),
+    rawUrl: rawUrl,
+    type: String(it.type || '').toLowerCase(),
+    level: String(it.level || '').toLowerCase(),
+    br: Number(it.br) || 0,
+    sr: sampleRateHz(it.sr) || 0,
+    size: size,
+    timeMs: Number(it.time) || 0
+  };
+}
+
+function buildNcmStreamMedia(entry, durMs, nItem, deadline) {
+  if (!entry || !entry.url) return null;
+  var effectiveDurMs = durMs || entry.timeMs || (nItem && nItem.duration ? nItem.duration * 1000 : 0);
+  var isFlac = entry.type === 'flac' || entry.level === 'lossless' || entry.level === 'hires' ||
+               entry.level === 'jymaster' || entry.level === 'sky' || /\.flac(?:\?|$)/i.test(entry.url);
+  var estKbps = (entry.size > 0 && effectiveDurMs > 0) ? Math.round((entry.size * 8) / (effectiveDurMs / 1000) / 1000) : Math.round(entry.br / 1000);
+  if (isFlac && effectiveDurMs >= 60000 && estKbps > 0 && estKbps < 320) return null;
+
+  var probe = null;
+  if (isFlac && deadline - Date.now() >= 650) {
+    var pTo = Math.min(1100, deadline - Date.now() - 120);
+    var pr = extGet(entry.url, { 'Range': 'bytes=0-2047', 'Accept': '*/*' }, pTo);
+    if (pr && (pr.status === 401 || pr.status === 403 || pr.status === 404 || pr.status >= 500)) {
+      if (entry.rawUrl && entry.rawUrl !== entry.url && deadline - Date.now() >= 650) {
+        pr = extGet(entry.rawUrl, { 'Range': 'bytes=0-2047', 'Accept': '*/*' }, Math.min(1000, deadline - Date.now() - 120));
+        if (pr && (pr.status === 200 || pr.status === 206)) {
+          entry = { url: entry.rawUrl, rawUrl: entry.rawUrl, type: entry.type, level: entry.level, br: entry.br, sr: entry.sr, size: entry.size, timeMs: entry.timeMs };
+        } else {
+          return null;
+        }
+      } else {
+        return null;
+      }
+    }
+    if (pr && (pr.status === 200 || pr.status === 206)) {
+      probe = parseProbeResponse(pr, entry.url, effectiveDurMs);
+      if (!probe) {
+        var pCt = headerValue(pr.headers, 'content-type').toLowerCase();
+        if (pCt.indexOf('text/') === 0 || pCt.indexOf('json') >= 0 || pCt.indexOf('html') >= 0) return null;
+      }
+    }
+  }
+
+  if (probe) {
+    return buildNeteaseMedia(entry.url, probe, effectiveDurMs, nItem);
+  }
+  // Fallback metadata if 2 KB CDN probe timed out (still using verified API JSON).
+  var fmt = isFlac ? 'flac' : ((entry.type === 'm4a' || entry.type === 'aac') ? 'm4a' : 'mp3');
+  var synthProbe = {
+    format: fmt,
+    kbps: isFlac ? (estKbps || Math.round(entry.br / 1000)) : (estKbps || 320),
+    sampleRate: entry.sr || (nItem && nItem.metaSampleRate) || 44100,
+    bitDepth: isFlac ? (entry.br >= 1250000 ? 24 : 16) : undefined
+  };
+  return buildNeteaseMedia(entry.url, synthProbe, effectiveDurMs, nItem);
+}
+
+function fetchNcmOnce(item, br, durMs, deadline) {
+  var left = deadline - Date.now();
+  if (!item || !item.id || !isNcmHealthy() || left < 650) return null;
+  var req = ncmUrlReq(item.id, br, Math.min(2000, left - 150));
+  var r = extGet(req.url, req.headers, req.timeout);
+  var entry = parseNcmSongUrlResp(r);
+  if (!entry) return null;
+  return buildNcmStreamMedia(entry, durMs, item, deadline);
+}
+
+function fetchNcmBatch(items, br, durMs, deadline) {
+  if (!items || !items.length || !isNcmHealthy()) return null;
+  var left = deadline - Date.now();
+  if (left < 650) return null;
+  var reqs = [];
+  var timeout = Math.min(2000, left - 150);
+  for (var i = 0; i < items.length; i++) {
+    reqs.push(ncmUrlReq(items[i].id, br, timeout));
+  }
+  var resps = httpAll(reqs);
+  var medias = [];
+  for (var k = 0; k < items.length; k++) {
+    var entry = parseNcmSongUrlResp(resps[k]);
+    if (!entry) continue;
+    var itDur = durMs || (items[k].duration ? items[k].duration * 1000 : 0);
+    var m = buildNcmStreamMedia(entry, itDur, items[k], deadline);
+    if (m) {
+      medias.push(m);
+      if (isHiResMedia(m)) return m;
+    }
+  }
+  return bestMediaOf(medias);
+}
+
 function neteaseFindFallback(track, deadline, cloudHadError, preferHiRes) {
   var key = 'n|' + findCacheKey(track);
   var queries = queriesFor(track);
@@ -2015,18 +2190,31 @@ function neteaseFindFallback(track, deadline, cloudHadError, preferHiRes) {
   if (left < 1000) return null;
 
   var reqs = [];
-  if (queries.length > 1) {
-    reqs.push({
-      url: NETEASE_SEARCH_URL + '?' + myspoti.query({ s: queries[1], type: 1, limit: NETEASE_LIMIT, offset: 0 }),
-      headers: { 'Accept': 'application/json', 'Referer': 'https://music.163.com/' },
-      timeout: Math.min(2400, left - 200)
-    });
+  if (isNcmSearchHealthy() && queries.length > 0 && cloudHadError) {
+    reqs.push(ncmSearchReq(queries[0], NETEASE_LIMIT, Math.min(2000, left - 200)));
   }
-  if (cloudHadError && queries.length) {
+  if (queries.length > 1) {
+    if (isNcmSearchHealthy()) {
+      reqs.push(ncmSearchReq(queries[1], NETEASE_LIMIT, Math.min(2000, left - 200)));
+    }
+    if (!isHostUnreachable(NETEASE_SEARCH_URL)) {
+      reqs.push({
+        url: NETEASE_SEARCH_URL + '?' + myspoti.query({ s: queries[1], type: 1, limit: NETEASE_LIMIT, offset: 0 }),
+        headers: { 'Accept': 'application/json', 'Referer': 'https://music.163.com/' },
+        timeout: Math.min(2200, left - 200)
+      });
+    }
+  }
+  if (cloudHadError && queries.length && !isHostUnreachable(NETEASE_SEARCH_URL)) {
+    reqs.push({
+      url: NETEASE_SEARCH_URL + '?' + myspoti.query({ s: queries[0], type: 1, limit: NETEASE_LIMIT, offset: 0 }),
+      headers: { 'Accept': 'application/json', 'Referer': 'https://music.163.com/' },
+      timeout: Math.min(2200, left - 200)
+    });
     reqs.push({
       url: NETEASE_ALT_SEARCH_URL + '?' + myspoti.query({ s: queries[0], type: 1, limit: NETEASE_LIMIT, offset: 0 }),
       headers: { 'Accept': 'application/json', 'Referer': 'https://music.163.com/' },
-      timeout: Math.min(2400, left - 200)
+      timeout: Math.min(2200, left - 200)
     });
   }
   if (!reqs.length) return null;
@@ -2058,11 +2246,18 @@ function neteaseFindTrackForLyrics(track, deadline) {
   if (!queries.length) return null;
   var left = deadline - Date.now();
   if (left < 800) return null;
-  var r = extGet(NETEASE_SEARCH_URL + '?' + myspoti.query({
-    s: queries[0], type: 1, limit: 15, offset: 0
-  }), { 'Accept': 'application/json', 'Referer': 'https://music.163.com/' },
-    Math.min(1800, left - 150));
-  var parsed = parseNeteaseSearchResp(r);
+  var parsed = { ok: false, items: [] };
+  if (isNcmSearchHealthy()) {
+    var nReq = ncmSearchReq(queries[0], 15, Math.min(1800, left - 150));
+    parsed = parseNeteaseSearchResp(extGet(nReq.url, nReq.headers, nReq.timeout));
+  }
+  if ((!parsed.ok || !parsed.items.length) && !isHostUnreachable(NETEASE_SEARCH_URL) && deadline - Date.now() >= 700) {
+    var r = extGet(NETEASE_SEARCH_URL + '?' + myspoti.query({
+      s: queries[0], type: 1, limit: 15, offset: 0
+    }), { 'Accept': 'application/json', 'Referer': 'https://music.163.com/' },
+      Math.min(1600, deadline - Date.now() - 150));
+    parsed = parseNeteaseSearchResp(r);
+  }
   var found = pickTrack(track, parsed.items);
   if (found) {
     cachePut(neteaseCache, NETEASE_CACHE_MAX, key, { track: found });
@@ -2077,20 +2272,16 @@ function neteaseFindTrackForLyrics(track, deadline) {
 function sourceOrder() {
   var rawSetting = myspoti.settings.get('sourcePriority');
   var raw = String((rawSetting === undefined || rawSetting === null || String(rawSetting).trim() === '')
-    ? 'arcod,netease,qobuz' : rawSetting).toLowerCase();
+    ? 'netease,arcod,qobuz' : rawSetting).toLowerCase();
   var parts = raw.split(','), out = [];
   for (var i = 0; i < parts.length; i++) {
     var p = parts[i].replace(/\s+/g, '');
     if ((p === 'arcod' || p === 'netease' || p === 'qobuz') && out.indexOf(p) < 0) out.push(p);
   }
-  if (!out.length) out = ['arcod', 'netease', 'qobuz'];
+  if (!out.length) out = ['netease', 'arcod', 'qobuz'];
   // Seamlessly activate ARCOD for users upgrading from saved "netease,qobuz" settings.
   if (arcodEnabled() && out.indexOf('arcod') < 0 && out.indexOf('qobuz') >= 0) {
-    if (!qobuzEnabled() && raw.replace(/\s+/g, '') === 'netease,qobuz') {
-      out = ['arcod', 'netease', 'qobuz'];
-    } else {
-      out.splice(out.indexOf('qobuz'), 0, 'arcod');
-    }
+    out.splice(out.indexOf('qobuz'), 0, 'arcod');
   }
   return out;
 }
@@ -2381,8 +2572,9 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var aHealthy = useArcod && isArcodHealthy() &&
     !isHostCoolingDown(ARCOD_STREAM_BASE) && !isHostUnreachable(ARCOD_API_BASE);
   var nCanCover = useNetease &&
-    !isHostCoolingDown(NETEASE_SEARCH_URL) && !isHostUnreachable(NETEASE_SEARCH_URL) &&
-    !isHostCoolingDown(METING_INSTANCES[0]) && !isHostUnreachable(METING_INSTANCES[0]);
+    ((isNcmSearchHealthy() && isNcmHealthy()) ||
+     (!isHostCoolingDown(NETEASE_SEARCH_URL) && !isHostUnreachable(NETEASE_SEARCH_URL) &&
+      !isHostCoolingDown(METING_INSTANCES[0]) && !isHostUnreachable(METING_INSTANCES[0])));
   var qSearchCanDirect = !qUnauth && canUseDirectCatalog();
   var qProxyBlocked = qUnauth || isHostCoolingDown(QOBUZ_API_BASE) || (isHostUnreachable(QOBUZ_API_BASE) && (nCanCover || aHealthy));
   var qSearchCanProxy = !cred && !qProxyBlocked;
@@ -2392,7 +2584,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var otherCanCoverN = aHealthy || qCanCover;
   var otherCanCoverQ = aHealthy || nCanCover;
   var bypassArcodSearch = !isArcodHealthy() || (isHostUnreachable(ARCOD_API_BASE) && (nCanCover || qCanCover));
-  var bypassNeteaseSearch = isHostUnreachable(NETEASE_SEARCH_URL) && otherCanCoverN;
+  var bypassNeteaseSearch = !isNcmSearchHealthy() && isHostUnreachable(NETEASE_SEARCH_URL) && otherCanCoverN;
   var bypassQobuzSearch = qUnauth || ((!qSearchReachable || (isHostUnreachable(qStreamHost) && otherCanCoverQ)) && otherCanCoverQ);
 
   // Round 1: parallel search for any uncached, non-bypassed source
@@ -2413,14 +2605,19 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     searchKinds.push('arcod');
   }
   if (needNSearch) {
-    searchReqs.push({
-      url: NETEASE_SEARCH_URL + '?' + myspoti.query({
-        s: queries[0], type: 1, limit: NETEASE_LIMIT, offset: 0
-      }),
-      headers: { 'Accept': 'application/json', 'Referer': 'https://music.163.com/' },
-      timeout: nSearchDegraded ? Math.min(1400, r1Timeout) : r1Timeout
-    });
-    searchKinds.push('netease');
+    if (isNcmSearchHealthy() && !isHostUnreachable(NCM_API_BASE)) {
+      searchReqs.push(ncmSearchReq(queries[0], NETEASE_LIMIT, r1Timeout));
+      searchKinds.push('ncm-search');
+    } else {
+      searchReqs.push({
+        url: NETEASE_SEARCH_URL + '?' + myspoti.query({
+          s: queries[0], type: 1, limit: NETEASE_LIMIT, offset: 0
+        }),
+        headers: { 'Accept': 'application/json', 'Referer': 'https://music.163.com/' },
+        timeout: nSearchDegraded ? Math.min(1400, r1Timeout) : r1Timeout
+      });
+      searchKinds.push('netease');
+    }
   }
   if (needQSearch) {
     if (qSearchCanDirect) {
@@ -2463,6 +2660,25 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
             }
           } else if (sr && !sr.error) {
             myspoti.log('[Aster] ARCOD search invalid st=' + sr.status + ' q=' + queries[0]);
+          }
+        }
+      } else if (searchKinds[s] === 'ncm-search') {
+        if (sr && (sr.status === 429 || sr.status === 503)) {
+          markNcmSearchBad('http-' + sr.status, retryAfterMs(sr, 30000));
+        } else if (sr && (sr.status === 401 || sr.status === 403)) {
+          markNcmSearchBad('http-' + sr.status, 60000);
+        }
+        var ncp = parseNeteaseSearchResp(sr);
+        if (ncp.ok) {
+          nSearchOk = true;
+          var ncBest = pickBestTracks(track, ncp.items, preferHiRes);
+          nItem = ncBest.primary;
+          nAlts = ncBest.alts;
+          if (nItem) cachePut(neteaseCache, NETEASE_CACHE_MAX, nKey, { track: nItem, alt: ncBest.alt, alts: nAlts });
+        } else {
+          nCloudError = true;
+          if (sr && (sr.status === 404 || sr.status === 400 || sr.status >= 500)) {
+            markNcmSearchBad('http-' + sr.status, 30000);
           }
         }
       } else if (searchKinds[s] === 'netease') {
@@ -2645,12 +2861,13 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var br1 = wantLossless ? neteaseLosslessBr(METING_INSTANCES[0]) : '320';
 
   // Skip the lower-tier source ONLY when the Hi-Res source's host is currently healthy.
+  // Note: Do NOT skip ARCOD based on NetEase hr metadata alone, since ncm.squid.wtf serves
+  // 16-bit/48 kHz or 24-bit/44.1 kHz FLAC while ARCOD serves up to 24-bit/192 kHz Hi-Res.
   if (preferHiRes) {
     if (aItem && callArcodR2 && aTier >= 2 && !aStreamDegraded) {
       if (nItem && nTier < 2) callNeteaseR2 = false;
       if (qItem && qTier < 2) callQobuzR2 = false;
     } else if (nItem && nTier >= 2 && order[0] === 'netease' && !nStreamDegraded) {
-      if (aItem && aTier < 2) callArcodR2 = false;
       if (qItem && qTier < 2) callQobuzR2 = false;
     } else if (qItem && qTier >= 2 && !qStreamDegraded) {
       if (aItem && aTier < 2) callArcodR2 = false;
@@ -2661,6 +2878,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   var multiR2 = (callArcodR2 ? 1 : 0) + (callNeteaseR2 ? 1 : 0) + (callQobuzR2 ? 1 : 0) >= 2;
   var r2Cap = isAhead ? 4600 : (multiR2 ? 2200 : 4200);
   var r2Timeout = Math.min(r2Cap, Math.max(600, r2Left - 250));
+  var neteaseUsedNcmR2 = false;
 
   if (callArcodR2 && r2Left >= 700) {
     triedArcodR2 = true;
@@ -2670,13 +2888,19 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   }
   if (callNeteaseR2 && r2Left >= 700) {
     triedNeteaseR2 = true;
-    neteaseReqUrl = neteaseUrlFor(METING_INSTANCES[0], nItem.id, br1);
-    resolveReqs.push({
-      url: neteaseReqUrl,
-      headers: { 'Range': 'bytes=0-2047', 'Accept': '*/*' },
-      timeout: r2Timeout
-    });
-    resolveKinds.push('netease');
+    if (isNcmHealthy() && !isHostUnreachable(NCM_API_BASE)) {
+      neteaseUsedNcmR2 = true;
+      resolveReqs.push(ncmUrlReq(nItem.id, wantLossless ? 999000 : 320000, r2Timeout));
+      resolveKinds.push('ncm-stream');
+    } else {
+      neteaseReqUrl = neteaseUrlFor(METING_INSTANCES[0], nItem.id, br1);
+      resolveReqs.push({
+        url: neteaseReqUrl,
+        headers: { 'Range': 'bytes=0-2047', 'Accept': '*/*' },
+        timeout: r2Timeout
+      });
+      resolveKinds.push('netease');
+    }
   }
   if (callQobuzR2 && r2Left >= 700) {
     qTriedFmt = String(prefFmt);
@@ -2707,6 +2931,13 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
           rr, safeJson(rr), aItem, prefFmt, durMs,
           sameIsrc(track.isrc, aItem.isrc), deadline, false
         );
+      } else if (resolveKinds[k] === 'ncm-stream') {
+        var ncmEntry = parseNcmSongUrlResp(rr);
+        if (ncmEntry) {
+          nMedia = buildNcmStreamMedia(ncmEntry, nDurMs, nItem, deadline);
+        } else if (rr && (rr.status === 404 || rr.status === 400 || rr.status >= 500)) {
+          markNcmBad('http-' + rr.status, 30000);
+        }
       } else if (resolveKinds[k] === 'netease') {
         var nr = parseNeteaseStreamResp(rr, neteaseReqUrl, nDurMs, nItem);
         nMedia = nr.media;
@@ -2834,7 +3065,31 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     var needNetease = !bestBeforeN || (wantLossless && bestBeforeN.format !== 'flac');
     if (needNetease) {
       triedNeteaseR2 = true;
-      nMedia = fetchNeteaseOnce(nItem, METING_INSTANCES[0], br1, nDurMs, deadline);
+      if (isNcmHealthy() && !isHostUnreachable(NCM_API_BASE)) {
+        neteaseUsedNcmR2 = true;
+        nMedia = fetchNcmOnce(nItem, wantLossless ? 999000 : 320000, nDurMs, deadline);
+      }
+      if (!nMedia && deadline - Date.now() >= 800) {
+        nMedia = fetchNeteaseOnce(nItem, METING_INSTANCES[0], br1, nDurMs, deadline);
+      }
+    }
+  }
+
+  // Upgrade NetEase to 24-bit via alternate editions on ncm.squid.wtf if primary wasn't Hi-Res
+  // and no other source already returned 24-bit Hi-Res.
+  if (preferHiRes && isNcmHealthy() && !isHostUnreachable(NCM_API_BASE) &&
+      (!nMedia || !isHiResMedia(nMedia)) &&
+      (!aMedia || !isHiResMedia(aMedia)) && (!qMedia || !isHiResMedia(qMedia)) &&
+      nAlts.length && deadline - Date.now() >= 750) {
+    var nHrAlts = [];
+    for (var nha = 0; nha < nAlts.length && nHrAlts.length < 2; nha++) {
+      if ((Number(nAlts[nha].hiResTier) || 0) >= 2) nHrAlts.push(nAlts[nha]);
+    }
+    if (nHrAlts.length) {
+      var nHrRes = fetchNcmBatch(nHrAlts, 999000, nDurMs, deadline);
+      if (nHrRes && (!nMedia || isHiResMedia(nHrRes) || (nMedia.format !== 'flac' && nHrRes.format === 'flac'))) {
+        nMedia = nHrRes;
+      }
     }
   }
 
@@ -2893,7 +3148,17 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   }
 
   if (nItem && !nMedia && deadline - Date.now() >= 900) {
-    // 1. Try alternate NetEase lossless editions in parallel on primary Meting BEFORE falling back to MP3!
+    // 1. Try alternate NetEase lossless editions via ncm.squid.wtf first, then primary Meting!
+    if (wantLossless && nAlts.length && isNcmHealthy() && !isHostUnreachable(NCM_API_BASE)) {
+      var nNcmAlts = [];
+      for (var nna = 0; nna < nAlts.length && nNcmAlts.length < 2; nna++) {
+        if ((Number(nAlts[nna].hiResTier) || 0) >= 1) nNcmAlts.push(nAlts[nna]);
+      }
+      if (nNcmAlts.length) {
+        var nNcmAltMedia = fetchNcmBatch(nNcmAlts, 999000, nDurMs, deadline);
+        if (nNcmAltMedia) return finish(nNcmAltMedia);
+      }
+    }
     if (wantLossless && nAlts.length && !isHostCoolingDown(METING_INSTANCES[0])) {
       var nLosslessAlts = [];
       for (var na = 0; na < nAlts.length && nLosslessAlts.length < 2; na++) {
@@ -2907,8 +3172,11 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
         if (nAltMedia) return finish(nAltMedia);
       }
     }
-    // 2. Fallback: explicit 320 on primary Meting, then secondary (skip qijieya while bypassed for PHP errors)
+    // 2. Fallback: lossless on primary Meting (if R2 used ncm), then explicit 320, then secondary
     var fallbacks = [];
+    if (neteaseUsedNcmR2 && wantLossless) {
+      fallbacks.push({ item: nItem, inst: METING_INSTANCES[0], br: neteaseLosslessBr(METING_INSTANCES[0]) });
+    }
     if (wantLossless) {
       fallbacks.push({ item: nItem, inst: METING_INSTANCES[0], br: '320' });
     }
@@ -3021,6 +3289,10 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
       var nfBatch = wantLossless && nfBest.alts && nfBest.alts.length
         ? [nItem].concat(nfBest.alts.slice(0, 1))
         : [nItem];
+      if (isNcmHealthy() && !isHostUnreachable(NCM_API_BASE)) {
+        var nfNcmMedia = fetchNcmBatch(nfBatch, wantLossless ? 999000 : 320000, nfDurMs, deadline);
+        if (nfNcmMedia) return finish(nfNcmMedia);
+      }
       var nfMedia = fetchNeteaseBatch(
         nfBatch, METING_INSTANCES[0],
         wantLossless ? neteaseLosslessBr(METING_INSTANCES[0]) : '320',
@@ -3069,19 +3341,24 @@ function qobuzLyrics(track, deadline) {
 
 function neteaseLyrics(track, deadline) {
   if (!neteaseEnabled()) return null;
-  // Never stall lyrics (or contend with audio-source) when music.163.com is unreachable
-  // and another lyrics source (e.g. Qobuz or Revera's built-in lyrics providers) is available.
-  if (isHostUnreachable(NETEASE_SEARCH_URL)) return null;
+  if (!isNcmSearchHealthy() && isHostUnreachable(NETEASE_SEARCH_URL)) return null;
   var left = deadline - Date.now();
   if (left < 1000) return null;
   var nt = neteaseFindTrackForLyrics(track, deadline - 350);
   if (!nt) return null;
-  var rem = deadline - Date.now() - 150;
-  if (rem < 500) return null;
-  var r = extGet(NETEASE_LYRIC_URL + '?' + myspoti.query({ id: nt.id, lv: 1, tv: 1 }),
-                 { 'Accept': 'application/json', 'Referer': 'https://music.163.com/' },
-                 Math.min(1800, rem));
-  var body = safeJson(r);
+  var body = null;
+  if (isNcmSearchHealthy() && !isHostUnreachable(NCM_API_BASE) && deadline - Date.now() >= 650) {
+    var nr = extGet(NCM_API_BASE + '/lyric?' + myspoti.query({ id: nt.id }),
+                    { 'Accept': 'application/json' },
+                    Math.min(1500, deadline - Date.now() - 150));
+    body = safeJson(nr);
+  }
+  if ((!body || !body.lrc || !body.lrc.lyric) && !isHostUnreachable(NETEASE_SEARCH_URL) && deadline - Date.now() >= 650) {
+    var r = extGet(NETEASE_LYRIC_URL + '?' + myspoti.query({ id: nt.id, lv: 1, tv: 1 }),
+                   { 'Accept': 'application/json', 'Referer': 'https://music.163.com/' },
+                   Math.min(1600, deadline - Date.now() - 150));
+    body = safeJson(r);
+  }
   var raw = body && body.lrc && body.lrc.lyric;
   if (!raw) return null;
   var lines = parseLrc(raw);
@@ -3098,8 +3375,8 @@ myspoti.provide('status', function () {
   var aOn = arcodEnabled();
   var nOn = neteaseEnabled();
   var qOn = qobuzEnabled();
+  if (nOn && (isNcmHealthy() || !isHostUnreachable(METING_INSTANCES[0]))) return { live: true };
   if (aOn && isArcodHealthy()) return { live: true };
-  if (nOn) return { live: true };
   if (aOn && !qOn) {
     return { live: false, detail: 'ARCOD temporarily bypassed (rate limit or error)' };
   }

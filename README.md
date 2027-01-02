@@ -1,23 +1,23 @@
 # Aster
 
-Fast **ARCOD Hi-Res FLAC** and **NetEase fallback** audio, download, and synced lyrics extension for **Revera / Orpheon** (`myspoti` API v1). Qobuz is **temporarily disabled by default** (can be re-enabled anytime in settings).
+Fast **NetEase-first lossless FLAC (`ncm.squid.wtf`)** and **ARCOD 24-bit/192 kHz Hi-Res FLAC** audio, download, and synced lyrics extension for **Revera / Orpheon** (`myspoti` API v1). Qobuz is **temporarily disabled by default** (can be re-enabled anytime in settings).
 
 - **Extension ID:** `com.ullujan.multisource`
-- **Version:** `4.3.0` (`versionCode: 40309`)
+- **Version:** `4.3.0` (`versionCode: 40310`)
 - **Author:** Ullujan `@1llusionxD`
 
 ## Features
 
-- **ARCOD Hi-Res primary, NetEase fallback** (`sourcePriority: "arcod,netease,qobuz"`), customizable in settings; automatically migrates older saved `"netease,qobuz"` configs.
-- **Zero-config ARCOD Hi-Res FLAC (`arcod.xyz`):** uses `limit=20` search (matching ARCOD's Zod cap), 4-wide parallel ISRC/niche fallback, up to 3 parallel alternate Hi-Res editions, a `2 KB` FLAC `STREAMINFO` header check (`Range: bytes=0-2047`) for genuine bit depth/sample rate reporting, automatic `q=27 → q=6` CD FLAC fallback, and automatic bypass on `429`/`503`/`401`/`403`.
+- **NetEase primary, ARCOD Hi-Res racing alongside** (`sourcePriority: "netease,arcod,qobuz"`): ties go to **NetEase**, while **ARCOD** automatically wins whenever it offers verified **24-bit Hi-Res FLAC (up to 192 kHz)** and NetEase only has 16-bit FLAC or MP3.
+- **Enhanced NetEase Lossless FLAC (`ncm.squid.wtf/api`):** routes search (`/cloudsearch`), streams (`/song/url?br=999000`, ~180 ms lookup), and lyrics (`/lyric`) through `ncm.squid.wtf/api` first for genuine **16-bit & 24-bit FLAC** (even on Reliance Jio India where `music.163.com` is blackholed!), with `https://` CDN upgrade, 2 KB FLAC `STREAMINFO` header check, 24-bit alternate edition retries, `-460`/rate-limit auto-bypass, and `music.163.com` / Meting fallback.
+- **Zero-config ARCOD Hi-Res FLAC (`arcod.xyz`):** uses `limit=20` search (matching ARCOD's Zod cap), 4-wide parallel ISRC/niche fallback, up to 3 parallel alternate Hi-Res editions, a `2 KB` FLAC `STREAMINFO` header check, automatic `q=27 → q=6` CD FLAC fallback, and automatic bypass on `429`/`503`/`401`/`403`.
 - **Qobuz temporarily disabled by default:** keeps all direct-account (`accountToken` on `www.qobuz.com`) and `qbz-mirror.fly.dev` logic parked behind `qobuzEnabled` (default `false`) so it can be flipped back on anytime.
-- **Strict original-track accuracy before Hi-Res:** rejects wrong-artist covers, tribute/karaoke/stealth-live (`Live at...`) albums, `Re-Mixer` spam, Composer-only credit matches, instrumental/string-quartet/lofi/slowed/sped-up/bass-boosted/8D spam, and unintended re-recordings (e.g., *Taylor's Version* vs original) before ranking Hi-Res tiers.
-- **Broad niche & accented-track search:** ES5-safe Latin accent & symbol folding (`Beyoncé`/`Beyonce`, `Röyksopp`/`Royksopp`, `A$AP`, `&`/`and`, `Pt.`/`Part`), preserves internal commas (*Tyler, The Creator*), and allows album-fallback / exact-album tolerance for niche masters.
-- **Smart alternate-ISRC Hi-Res master matching:** unlocks genuine 24-bit Hi-Res remasters that carry different ISRCs from 16-bit CD releases (e.g., Chase Atlantic *Consume*, *Swim*, *Into It*) while keeping strict title, artist, album, and duration verification.
+- **Strict original-track accuracy before Hi-Res:** rejects wrong-artist covers, tribute/karaoke/stealth-live (`Live at...`) albums, `Re-Mixer` spam, Composer-only credit matches, instrumental/string-quartet/lofi/slowed/sped-up/bass-boosted/8D spam, and unintended re-recordings before ranking Hi-Res tiers.
+- **Broad niche & accented-track search:** ES5-safe Latin accent & symbol folding, preserves internal commas (*Tyler, The Creator*), and allows album-fallback / exact-album tolerance for niche masters.
 - **24-bit Hi-Res lossless first** (`Hi-Res (27)` default), automatically falling back to **16-bit FLAC**, then **320 kbps MP3** if needed.
-- **Sub-4.6 s interactive / 6 s ahead budget + 90 s resolved-stream cache:** completes cleanly under Revera's 5 s hook timeout and caches clean/Hi-Res resolutions for instant duplicate-call and replay starts.
+- **Sub-4.6 s interactive / 6 s ahead budget + 90 s resolved-stream cache:** completes cleanly under Revera's 5 s hook timeout.
 - **Anti-deadlock single-source bypass:** if one source fails to connect, bypasses it briefly *only while another source is reachable*.
-- **Fast, non-blocking lyrics:** NetEase (and optional Qobuz) lyrics with a `2.5 s` budget and instant reuse of cached tracks.
+- **Fast, non-blocking lyrics:** NetEase (`ncm.squid.wtf/api/lyric` → `music.163.com`) and optional Qobuz lyrics with a `2.5 s` budget.
 
 ## Files
 
@@ -29,10 +29,10 @@ Fast **ARCOD Hi-Res FLAC** and **NetEase fallback** audio, download, and synced 
 
 | Setting | Default | Notes |
 |---|---|---|
-| Source order | `arcod,netease,qobuz` | Primary order and tie-breaker within the same quality tier |
-| Prefer 24-bit Hi-Res first | `true` | Picks 24-bit Hi-Res from whichever source has it |
+| Source order | `netease,arcod,qobuz` | Primary order and tie-breaker within the same quality tier |
+| Prefer 24-bit Hi-Res first | `true` | Picks verified 24-bit Hi-Res (up to 192 kHz) from whichever source has it |
+| Use NetEase (Lossless FLAC) | `true` | Zero-config NetEase 24-bit/16-bit FLAC via `ncm.squid.wtf/api` + Meting fallback |
 | Use ARCOD (Hi-Res FLAC) | `true` | Zero-config 24-bit/192 kHz & 16-bit FLAC via `arcod.xyz` |
-| Use NetEase | `true` | Zero-config NetEase fallback & synced lyrics via public Meting instances |
 | Use Qobuz (temporarily disabled) | `false` | Parked by default; re-enable anytime with your own token or when `qbz-mirror` recovers |
 | Streaming quality | `Hi-Res (27)` | Per-network (`Hi-Res (27)`, `24-bit (7)`, `CD (6)`, `MP3 (5)`) |
 | Download quality | `Hi-Res (27)` | Quality preference for downloads |

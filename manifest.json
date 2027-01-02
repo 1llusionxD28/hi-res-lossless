@@ -2,14 +2,14 @@
   "id": "com.ullujan.multisource",
   "name": "Aster",
   "version": "4.3.0",
-  "versionCode": 40309,
+  "versionCode": 40310,
   "apiVersion": 1,
   "author": "Ullujan @1llusionxD",
-  "description": "Fast ARCOD Hi-Res & NetEase streaming and downloads, prioritizing verified 24-bit Hi-Res FLAC with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics. Qobuz is temporarily disabled (re-enable anytime in settings).",
+  "description": "Fast NetEase-first lossless FLAC (ncm.squid.wtf) & ARCOD 24-bit/192 kHz Hi-Res FLAC streaming and downloads, prioritizing verified 24-bit Hi-Res first with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
   "category": "playback",
   "tags": [
-    "arcod",
     "netease",
+    "arcod",
     "qobuz",
     "hi-res",
     "lossless",
@@ -20,19 +20,19 @@
   "main": "main.js",
   "icon": "aster-logo.png",
   "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-  "whatsNew": "v4.3.0 (build 40309): Adds zero-config ARCOD Hi-Res FLAC (arcod.xyz) with up to 24-bit/192 kHz streaming and downloads, strict Qobuz-schema ISRC/title/artist/duration matching, limit=20 search cap, 4-wide ISRC/niche fallback, 2 KB FLAC STREAMINFO header verification, and automatic 16-bit/alternate-edition fallback. Temporarily disables Qobuz by default (toggle back on anytime with your own token or when qbz-mirror recovers).",
+  "whatsNew": "v4.3.0 (build 40310): Major NetEase upgrade! Integrates ncm.squid.wtf/api (/cloudsearch, /song/url?br=999000, /lyric) for zero-config full lossless FLAC & 24-bit FLAC (~180 ms stream lookup, Jio-safe search + lyrics) with 2 KB FLAC STREAMINFO header verification, 24-bit alternate edition retries, and music.163.com/Meting MP3 fallback. Restores NetEase first (netease,arcod,qobuz) while keeping ARCOD racing in parallel so 24-bit/192 kHz Hi-Res still wins automatically!",
   "actions": [
     {
       "name": "lyrics.provide",
-      "why": "Provides synced and plain lyrics from NetEase and Qobuz"
+      "why": "Provides synced and plain lyrics from NetEase (ncm.squid.wtf & music.163.com) and optional Qobuz"
     },
     {
       "name": "audio.source",
-      "why": "Streams audio from ARCOD, NetEase, and optional Qobuz"
+      "why": "Streams audio from NetEase, ARCOD, and optional Qobuz"
     },
     {
       "name": "download.source",
-      "why": "Downloads audio from ARCOD, NetEase, and optional Qobuz"
+      "why": "Downloads audio from NetEase, ARCOD, and optional Qobuz"
     },
     {
       "name": "settings.page",
@@ -41,6 +41,7 @@
     {
       "name": "network",
       "hosts": [
+        "ncm.squid.wtf",
         "arcod.xyz",
         "*.arcod.xyz",
         "qbz-mirror.fly.dev",
@@ -52,7 +53,7 @@
         "api.qijieya.cn",
         "*.music.126.net"
       ],
-      "why": "Talks to ARCOD, NetEase, Meting, and optional Qobuz"
+      "why": "Talks to NetEase (ncm.squid.wtf & Meting), ARCOD, and optional Qobuz"
     }
   ],
   "settings": [
@@ -60,14 +61,14 @@
       "key": "sourcePriority",
       "type": "text",
       "label": "Source order",
-      "description": "Comma-separated: arcod, netease, qobuz. Used as the primary order and tie-breaker when sources offer the same quality tier.",
-      "default": "arcod,netease,qobuz"
+      "description": "Comma-separated: netease, arcod, qobuz. Used as the primary order and tie-breaker when sources offer the same quality tier.",
+      "default": "netease,arcod,qobuz"
     },
     {
       "key": "prefer24Bit",
       "type": "toggle",
       "label": "Prefer 24-bit Hi-Res first",
-      "description": "When Hi-Res or 24-bit is selected, pick 24-bit Hi-Res from whichever source has it; ties go to your first source (ARCOD).",
+      "description": "When Hi-Res or 24-bit is selected, pick 24-bit Hi-Res from whichever source has it (including up to 24-bit/192 kHz from ARCOD); ties go to your first source (NetEase).",
       "default": true
     },
     {
@@ -80,8 +81,8 @@
     {
       "key": "netease",
       "type": "toggle",
-      "label": "Use NetEase",
-      "description": "Zero-config NetEase lossless/320 kbps fallback and synced lyrics through public Meting instances.",
+      "label": "Use NetEase (Lossless FLAC)",
+      "description": "Enhanced zero-config NetEase 24-bit/16-bit lossless FLAC through ncm.squid.wtf/api, with music.163.com & Meting fallback and Jio-safe synced lyrics.",
       "default": true
     },
     {
