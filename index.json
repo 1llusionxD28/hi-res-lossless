@@ -5,8 +5,8 @@
     {
       "id": "com.ullujan.multisource",
       "name": "Aster",
-      "version": "4.3.0",
-      "versionCode": 40310,
+      "version": "4.3.3",
+      "versionCode": 40311,
       "apiVersion": 1,
       "author": "Ullujan @1llusionxD",
       "description": "Fast NetEase-first lossless FLAC (ncm.squid.wtf) & ARCOD 24-bit/192 kHz Hi-Res FLAC streaming and downloads, prioritizing verified 24-bit Hi-Res first with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -57,11 +57,11 @@
         }
       ],
       "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-      "changelog": "v4.3.0 (build 40310): Major NetEase upgrade! Integrates ncm.squid.wtf/api (/cloudsearch, /song/url?br=999000, /lyric) for zero-config full lossless FLAC & 24-bit FLAC (~180 ms stream lookup, Jio-safe search + lyrics) with 2 KB FLAC STREAMINFO header verification, 24-bit alternate edition retries, and music.163.com/Meting MP3 fallback. Restores NetEase first (netease,arcod,qobuz) while keeping ARCOD racing in parallel so 24-bit/192 kHz Hi-Res still wins automatically!",
+      "changelog": "v4.3.3 (build 40311): Major NetEase & ARCOD lossless upgrade! Integrates ncm.squid.wtf/api (/cloudsearch, /song/url?br=999000, /lyric) for zero-config full lossless FLAC & 24-bit FLAC (~180 ms stream lookup, Jio-safe search + lyrics) and arcod.xyz for verified 24-bit/192 kHz Hi-Res FLAC, both with 2 KB FLAC STREAMINFO header checks. Restores NetEase first (netease,arcod,qobuz) while keeping ARCOD racing in parallel for 24-bit/192 kHz Hi-Res; temporarily disables Qobuz by default.",
       "repo": "1llusionxD28/hi-res-lossless",
-      "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.3.0/extension.zip",
-      "sha256": "3b978c1548ad1f2ec5937ae9f712151d6139722233ad1eb70097e8a7264b9bfc",
-      "size": 131127,
+      "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.3.3/extension.zip",
+      "sha256": "00a2518a26e731612c40096bae5c69673ad6788165d093db314afe1c992950d2",
+      "size": 131120,
       "icon_url": "https://raw.githubusercontent.com/1llusionxD28/hi-res-lossless/main/aster-logo.png",
       "updated_at": "2027-01-02"
     }

@@ -1,8 +1,8 @@
 {
   "id": "com.ullujan.multisource",
   "name": "Aster",
-  "version": "4.3.0",
-  "versionCode": 40310,
+  "version": "4.3.3",
+  "versionCode": 40311,
   "apiVersion": 1,
   "author": "Ullujan @1llusionxD",
   "description": "Fast NetEase-first lossless FLAC (ncm.squid.wtf) & ARCOD 24-bit/192 kHz Hi-Res FLAC streaming and downloads, prioritizing verified 24-bit Hi-Res first with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -20,7 +20,7 @@
   "main": "main.js",
   "icon": "aster-logo.png",
   "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-  "whatsNew": "v4.3.0 (build 40310): Major NetEase upgrade! Integrates ncm.squid.wtf/api (/cloudsearch, /song/url?br=999000, /lyric) for zero-config full lossless FLAC & 24-bit FLAC (~180 ms stream lookup, Jio-safe search + lyrics) with 2 KB FLAC STREAMINFO header verification, 24-bit alternate edition retries, and music.163.com/Meting MP3 fallback. Restores NetEase first (netease,arcod,qobuz) while keeping ARCOD racing in parallel so 24-bit/192 kHz Hi-Res still wins automatically!",
+  "whatsNew": "v4.3.3 (build 40311): Major NetEase & ARCOD lossless upgrade! Integrates ncm.squid.wtf/api (/cloudsearch, /song/url?br=999000, /lyric) for zero-config full lossless FLAC & 24-bit FLAC (~180 ms stream lookup, Jio-safe search + lyrics) and arcod.xyz for verified 24-bit/192 kHz Hi-Res FLAC, both with 2 KB FLAC STREAMINFO header checks. Restores NetEase first (netease,arcod,qobuz) while keeping ARCOD racing in parallel for 24-bit/192 kHz Hi-Res; temporarily disables Qobuz by default.",
   "actions": [
     {
       "name": "lyrics.provide",

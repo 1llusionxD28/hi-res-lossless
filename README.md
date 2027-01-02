@@ -3,7 +3,7 @@
 Fast **NetEase-first lossless FLAC (`ncm.squid.wtf`)** and **ARCOD 24-bit/192 kHz Hi-Res FLAC** audio, download, and synced lyrics extension for **Revera / Orpheon** (`myspoti` API v1). Qobuz is **temporarily disabled by default** (can be re-enabled anytime in settings).
 
 - **Extension ID:** `com.ullujan.multisource`
-- **Version:** `4.3.0` (`versionCode: 40310`)
+- **Version:** `4.3.3` (`versionCode: 40311`)
 - **Author:** Ullujan `@1llusionxD`
 
 ## Features
