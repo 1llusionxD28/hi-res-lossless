@@ -5,8 +5,8 @@
     {
       "id": "com.ullujan.multisource",
       "name": "Aster",
-      "version": "4.3.5",
-      "versionCode": 40313,
+      "version": "4.3.6",
+      "versionCode": 40314,
       "apiVersion": 1,
       "author": "Ullujan @1llusionxD",
       "description": "Multi-source lossless FLAC streaming and downloads up to 24-bit/192 kHz Hi-Res, with header verification, automatic 16-bit FLAC and 320 kbps MP3 fallback, and synced lyrics.",
@@ -57,11 +57,11 @@
         }
       ],
       "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-      "changelog": "v4.3.5 (build 40313): Simplified extension description to list only audio and feature specs.",
+      "changelog": "v4.3.6 (build 40314): Sample-rate-first Hi-Res ranking! Always picks the highest verified sample rate within a quality tier across all sources (192 > 176.4 > 96 > 88.2 > 48 > 44.1 kHz, then 24-bit > 16-bit), checking NetEase first and breaking exact ties with sourcePriority (netease,arcod,qobuz). Prevents alternate-edition retries from downgrading sample rate and continues searching/probing alternates when a higher sample rate edition exists.",
       "repo": "1llusionxD28/hi-res-lossless",
-      "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.3.5/extension.zip",
-      "sha256": "b782022cb833817294cdfc97744324d7a9624ad0d97e6bfc35511d4f7f5e828a",
-      "size": 130937,
+      "url": "https://github.com/1llusionxD28/hi-res-lossless/releases/download/v4.3.6/extension.zip",
+      "sha256": "a025a2213fb33c6a841a7f4270ca18400cf9ec36f5885c936dae634138d6538e",
+      "size": 131919,
       "icon_url": "https://raw.githubusercontent.com/1llusionxD28/hi-res-lossless/main/aster-logo.png",
       "updated_at": "2027-01-02"
     }

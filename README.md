@@ -3,12 +3,12 @@
 Fast **NetEase-first lossless FLAC (`ncm.squid.wtf`)** and **ARCOD 24-bit/192 kHz Hi-Res FLAC** audio, download, and synced lyrics extension for **Revera / Orpheon** (`myspoti` API v1). Qobuz is **temporarily disabled by default** (can be re-enabled anytime in settings).
 
 - **Extension ID:** `com.ullujan.multisource`
-- **Version:** `4.3.5` (`versionCode: 40313`)
+- **Version:** `4.3.6` (`versionCode: 40314`)
 - **Author:** Ullujan `@1llusionxD`
 
 ## Features
 
-- **NetEase primary, ARCOD Hi-Res racing alongside** (`sourcePriority: "netease,arcod,qobuz"`): ties go to **NetEase**, while **ARCOD** automatically wins whenever it offers verified **24-bit Hi-Res FLAC (up to 192 kHz)** and NetEase only has 16-bit FLAC or MP3.
+- **Highest sample rate wins, NetEase checked first** (`sourcePriority: "netease,arcod,qobuz"`): checks NetEase and ARCOD in parallel and always picks the highest verified sample rate within a quality tier (`192 > 176.4 > 96 > 88.2 > 48 > 44.1 kHz`, then `24-bit > 16-bit`); exact ties go to **NetEase**.
 - **Enhanced NetEase Lossless FLAC (`ncm.squid.wtf/api`):** routes search (`/cloudsearch`), streams (`/song/url?br=999000`, ~180 ms lookup), and lyrics (`/lyric`) through `ncm.squid.wtf/api` first for genuine **16-bit & 24-bit FLAC** (even on Reliance Jio India where `music.163.com` is blackholed!), with `https://` CDN upgrade, 2 KB FLAC `STREAMINFO` header check, 24-bit alternate edition retries, `-460`/rate-limit auto-bypass, and `music.163.com` / Meting fallback.
 - **Zero-config ARCOD Hi-Res FLAC (`arcod.xyz`):** uses `limit=20` search (matching ARCOD's Zod cap), 4-wide parallel ISRC/niche fallback, up to 3 parallel alternate Hi-Res editions, a `2 KB` FLAC `STREAMINFO` header check, automatic `q=27 → q=6` CD FLAC fallback, and automatic bypass on `429`/`503`/`401`/`403`.
 - **Qobuz temporarily disabled by default:** keeps all direct-account (`accountToken` on `www.qobuz.com`) and `qbz-mirror.fly.dev` logic parked behind `qobuzEnabled` (default `false`) so it can be flipped back on anytime.
@@ -29,8 +29,8 @@ Fast **NetEase-first lossless FLAC (`ncm.squid.wtf`)** and **ARCOD 24-bit/192 kH
 
 | Setting | Default | Notes |
 |---|---|---|
-| Source order | `netease,arcod,qobuz` | Primary order and tie-breaker within the same quality tier |
-| Prefer 24-bit Hi-Res first | `true` | Picks verified 24-bit Hi-Res (up to 192 kHz) from whichever source has it |
+| Source order | `netease,arcod,qobuz` | Check order and exact tie-breaker (same tier, sample rate, and bit depth) |
+| Prefer 24-bit Hi-Res first | `true` | Always picks the highest verified tier and sample rate (up to 192 kHz) across all sources |
 | Use NetEase (Lossless FLAC) | `true` | Zero-config NetEase 24-bit/16-bit FLAC via `ncm.squid.wtf/api` + Meting fallback |
 | Use ARCOD (Hi-Res FLAC) | `true` | Zero-config 24-bit/192 kHz & 16-bit FLAC via `arcod.xyz` |
 | Use Qobuz (temporarily disabled) | `false` | Parked by default; re-enable anytime with your own token or when `qbz-mirror` recovers |

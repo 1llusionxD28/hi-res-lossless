@@ -1,8 +1,8 @@
 {
   "id": "com.ullujan.multisource",
   "name": "Aster",
-  "version": "4.3.5",
-  "versionCode": 40313,
+  "version": "4.3.6",
+  "versionCode": 40314,
   "apiVersion": 1,
   "author": "Ullujan @1llusionxD",
   "description": "Multi-source lossless FLAC streaming and downloads up to 24-bit/192 kHz Hi-Res, with header verification, automatic 16-bit FLAC and 320 kbps MP3 fallback, and synced lyrics.",
@@ -20,7 +20,7 @@
   "main": "main.js",
   "icon": "aster-logo.png",
   "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-  "whatsNew": "v4.3.5 (build 40313): Simplified extension description to list only audio and feature specs.",
+  "whatsNew": "v4.3.6 (build 40314): Sample-rate-first Hi-Res ranking! Always picks the highest verified sample rate within a quality tier across all sources (192 > 176.4 > 96 > 88.2 > 48 > 44.1 kHz, then 24-bit > 16-bit), checking NetEase first and breaking exact ties with sourcePriority (netease,arcod,qobuz). Prevents alternate-edition retries from downgrading sample rate and continues searching/probing alternates when a higher sample rate edition exists.",
   "actions": [
     {
       "name": "lyrics.provide",
@@ -61,14 +61,14 @@
       "key": "sourcePriority",
       "type": "text",
       "label": "Source order",
-      "description": "Comma-separated: netease, arcod, qobuz. Used as the primary order and tie-breaker when sources offer the same quality tier.",
+      "description": "Comma-separated: netease, arcod, qobuz. Controls check order and breaks exact tier + sample-rate + bit-depth ties.",
       "default": "netease,arcod,qobuz"
     },
     {
       "key": "prefer24Bit",
       "type": "toggle",
       "label": "Prefer 24-bit Hi-Res first",
-      "description": "When Hi-Res or 24-bit is selected, pick 24-bit Hi-Res from whichever source has it (including up to 24-bit/192 kHz from ARCOD); ties go to your first source (NetEase).",
+      "description": "Always pick the highest verified quality tier and sample rate across all sources (192 > 176.4 > 96 > 88.2 > 48 > 44.1 kHz, then 24 > 16-bit); exact ties go to your first source (NetEase).",
       "default": true
     },
     {
