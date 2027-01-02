@@ -3,7 +3,7 @@
 Fast **NetEase-first** and **Qobuz fallback** audio, download, and synced lyrics extension for **Revera / Orpheon** (`myspoti` API v1).
 
 - **Extension ID:** `com.ullujan.multisource`
-- **Version:** `4.3.0` (`versionCode: 40307`)
+- **Version:** `4.3.0` (`versionCode: 40308`)
 - **Author:** Ullujan `@1llusionxD`
 
 ## Features

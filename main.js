@@ -1,5 +1,5 @@
 // =====================================================================
-// Aster v4.3.0 (40307) extension for Revera/Orpheon
+// Aster v4.3.0 (40308) extension for Revera/Orpheon
 //   - Primary: NetEase (zero-config Meting injahow / qijieya fallback)
 //   - Fallback: Qobuz  (direct www.qobuz.com catalog with app_id +
 //                       unstreamable-region fallback, automatic qbz-mirror
@@ -41,6 +41,8 @@ var hostUnreachableUntil = {};
 var hostFailCount = {};
 var qDirectBadUntil = 0;
 var qDirectBadCount = 0;
+var qProxyUnauthUntil = 0;
+var qijieyaBadUntil = 0;
 var DEGRADED_TTL_MS = 30000;
 var CONNECT_BYPASS_MS = 120000;
 var TIMEOUT_BYPASS_MS = 30000;
@@ -1058,8 +1060,37 @@ function markDirectBad(reason, force) {
   }
 }
 
+function isProxyUnauthResponse(body) {
+  if (!body || !Array.isArray(body.restrictions)) return false;
+  for (var i = 0; i < body.restrictions.length; i++) {
+    var code = body.restrictions[i] && String(body.restrictions[i].code || '');
+    if (/UserUnauthenticated/i.test(code)) return true;
+  }
+  return false;
+}
+
+function isProxyUnauth() {
+  if (qProxyUnauthUntil && qProxyUnauthUntil <= Date.now()) {
+    qProxyUnauthUntil = 0;
+    return false;
+  }
+  return qProxyUnauthUntil > Date.now();
+}
+
+function markProxyUnauth() {
+  var wasActive = isProxyUnauth();
+  qProxyUnauthUntil = Date.now() + 60000;
+  if (!wasActive) {
+    myspoti.log('[Aster] qbz-mirror UserUnauthenticated — bypassed 60s');
+  }
+}
+
 function logFileUrlFailure(itemId, r, body) {
   if (!r || r.error) return;
+  if (isProxyUnauthResponse(body)) {
+    markProxyUnauth();
+    return;
+  }
   var restr = '';
   if (body && Array.isArray(body.restrictions) && body.restrictions.length) {
     var codes = [];
@@ -1713,6 +1744,13 @@ function parseNeteaseStreamResp(r, reqUrl, durMs, nItem) {
     if (directProbe) return { media: buildNeteaseMedia(reqUrl, directProbe, durMs, nItem), pendingUrl: '' };
     return { media: null, pendingUrl: '' };
   }
+  if (reqUrl.indexOf('qijieya') >= 0 && /<b>\s*(?:Deprecated|Warning|Notice|Fatal error)\s*<\/b>/i.test(text)) {
+    if (qijieyaBadUntil <= Date.now()) {
+      myspoti.log('[Aster] api.qijieya.cn PHP error HTML — bypassed 120s');
+    }
+    qijieyaBadUntil = Date.now() + 120000;
+    return { media: null, pendingUrl: '' };
+  }
   try {
     var body = r.json();
     var u = body && body.url;
@@ -2070,17 +2108,22 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   }
 
   // Anti-deadlock bypass: only skip an unreachable source when the OTHER source is reachable.
+  var qUnauth = !cred && isProxyUnauth();
+  if (qUnauth && !qIsDirect) {
+    qItem = null;
+    qAlts = [];
+  }
   var nCanCover = useNetease &&
     !isHostCoolingDown(NETEASE_SEARCH_URL) && !isHostUnreachable(NETEASE_SEARCH_URL) &&
     !isHostCoolingDown(METING_INSTANCES[0]) && !isHostUnreachable(METING_INSTANCES[0]);
-  var qSearchCanDirect = canUseDirectCatalog();
-  var qProxyBlocked = isHostCoolingDown(QOBUZ_API_BASE) || (isHostUnreachable(QOBUZ_API_BASE) && nCanCover);
+  var qSearchCanDirect = !qUnauth && canUseDirectCatalog();
+  var qProxyBlocked = qUnauth || isHostCoolingDown(QOBUZ_API_BASE) || (isHostUnreachable(QOBUZ_API_BASE) && nCanCover);
   var qSearchCanProxy = !cred && !qProxyBlocked;
   var qSearchReachable = qSearchCanDirect || qSearchCanProxy;
-  var qCanCover = useQobuz && (qSearchCanDirect || (!cred && !isHostCoolingDown(QOBUZ_API_BASE) && !isHostUnreachable(QOBUZ_API_BASE))) &&
+  var qCanCover = useQobuz && !qUnauth && (qSearchCanDirect || (!cred && !isHostCoolingDown(QOBUZ_API_BASE) && !isHostUnreachable(QOBUZ_API_BASE))) &&
     !isHostCoolingDown(qStreamHost) && !isHostUnreachable(qStreamHost);
   var bypassNeteaseSearch = isHostUnreachable(NETEASE_SEARCH_URL) && qCanCover;
-  var bypassQobuzSearch = (!qSearchReachable || (isHostUnreachable(qStreamHost) && nCanCover)) && nCanCover;
+  var bypassQobuzSearch = qUnauth || ((!qSearchReachable || (isHostUnreachable(qStreamHost) && nCanCover)) && nCanCover);
 
   // Round 1: parallel search for any uncached, non-bypassed source
   var searchReqs = [];
@@ -2383,10 +2426,11 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
 
   // Parallel retry of up to 3 alternate Qobuz Hi-Res editions if the primary edition
   // downgraded to 16-bit or returned a restriction/error (e.g. Sparks, Here, Blinding Lights).
+  var qUnauthNow = !qIsDirect && isProxyUnauth();
   var nAlreadyHiResPrimary = nMedia && isHiResMedia(nMedia) && order[0] === 'netease';
   if (!nAlreadyHiResPrimary && preferHiRes && triedQobuzR2 &&
       (!qMedia || !isHiResMedia(qMedia)) &&
-      qAlts.length && !isHostCoolingDown(qStreamHost) &&
+      qAlts.length && !qUnauthNow && !isHostCoolingDown(qStreamHost) &&
       deadline - Date.now() >= 650) {
     var hiResAlts = [];
     for (var qa = 0; qa < qAlts.length && hiResAlts.length < 3; qa++) {
@@ -2403,6 +2447,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
       if (bestAlt && (!qMedia || isHiResMedia(bestAlt))) {
         qMedia = bestAlt;
       }
+      if (!qIsDirect && isProxyUnauth()) qUnauthNow = true;
     }
   }
 
@@ -2430,12 +2475,12 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   if (winner) return finish(winner);
 
   // Round 3 (fallback only — runs ONLY when neither source returned a playable stream yet)
-  // On qbz-api, format_id=27 already auto-downgrades to 7/6, so only retry sequential formats
+  // On qbz-mirror, format_id=27 already auto-downgrades to 7/6, so only retry sequential formats
   // when using a direct account token, when a sample was returned, or when no format was tried yet.
-  if (qItem && !qMedia && (qIsDirect || qSawSample || !qTriedFmt) &&
+  if (qItem && !qMedia && !qUnauthNow && (qIsDirect || qSawSample || !qTriedFmt) &&
       deadline - Date.now() >= 800 && !isHostCoolingDown(qStreamHost)) {
     qMedia = resolveQobuzFormats(qItem, qIsDirect, cred, prefFmt, intent, track, deadline, qTriedFmt);
-    if (qIsDirect && !qMedia && deadline - Date.now() >= 1800) {
+    if (qIsDirect && !qMedia && !isProxyUnauth() && deadline - Date.now() >= 1800) {
       var qServerItem = findQobuzTrack(track, Math.max(1200, deadline - Date.now() - 800), !isAhead);
       if (qServerItem) {
         qMedia = resolveQobuzFormats(qServerItem, false, null, prefFmt, intent, track, deadline, '');
@@ -2445,7 +2490,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   }
 
   if (nItem && !nMedia && deadline - Date.now() >= 900) {
-    // 1. Try alternate NetEase lossless editions in parallel on qijieya BEFORE falling back to MP3!
+    // 1. Try alternate NetEase lossless editions in parallel on primary Meting BEFORE falling back to MP3!
     if (wantLossless && nAlts.length && !isHostCoolingDown(METING_INSTANCES[0])) {
       var nLosslessAlts = [];
       for (var na = 0; na < nAlts.length && nLosslessAlts.length < 2; na++) {
@@ -2459,12 +2504,12 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
         if (nAltMedia) return finish(nAltMedia);
       }
     }
-    // 2. Fallback: explicit 320 on qijieya, then injahow (only when enough budget remains)
+    // 2. Fallback: explicit 320 on primary Meting, then secondary (skip qijieya while bypassed for PHP errors)
     var fallbacks = [];
     if (wantLossless) {
       fallbacks.push({ item: nItem, inst: METING_INSTANCES[0], br: '320' });
     }
-    if (isAhead || deadline - Date.now() >= 1400) {
+    if ((isAhead || deadline - Date.now() >= 1400) && qijieyaBadUntil <= Date.now()) {
       fallbacks.push({ item: nItem, inst: METING_INSTANCES[1], br: wantLossless ? neteaseLosslessBr(METING_INSTANCES[1]) : '320' });
       if (wantLossless) {
         fallbacks.push({ item: nItem, inst: METING_INSTANCES[1], br: '320' });
@@ -2472,6 +2517,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
     }
     for (var fi = 0; fi < fallbacks.length; fi++) {
       var fb = fallbacks[fi];
+      if (fb.inst.indexOf('qijieya') >= 0 && qijieyaBadUntil > Date.now()) continue;
       var fbDurMs = durMs || (fb.item.duration ? fb.item.duration * 1000 : 0);
       var fbMedia = fetchNeteaseOnce(fb.item, fb.inst, fb.br, fbDurMs, deadline);
       if (fbMedia) return finish(fbMedia);
@@ -2479,8 +2525,9 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
   }
 
   // Last resort: broad-spectrum parallel search + album fallback for niche tracks
-  var canSearchR3 = canUseDirectCatalog() || (!cred && !qProxyBlocked);
-  if (useQobuz && !qItem && !qMissCached && deadline - Date.now() >= 1000 &&
+  qUnauthNow = !qIsDirect && isProxyUnauth();
+  var canSearchR3 = !qUnauthNow && (canUseDirectCatalog() || (!cred && !qProxyBlocked));
+  if (useQobuz && !qItem && !qMissCached && !qUnauthNow && deadline - Date.now() >= 1000 &&
       canSearchR3 && !isHostCoolingDown(qStreamHost)) {
     var broad;
     if (qProxySearchOk) {
@@ -2542,7 +2589,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
       cachePut(findCache, FIND_CACHE_MAX, qKey, { miss: true, expires: Date.now() + MISS_TTL_MS });
       myspoti.log('[Aster] miss-cached ' + Math.round(MISS_TTL_MS / 1000) + 's q=' + queries[0]);
     }
-  } else if (useQobuz && qItem && !qMedia && !qIsDirect &&
+  } else if (useQobuz && qItem && !qMedia && !qIsDirect && !qUnauthNow &&
              String(track.album || '').trim() && deadline - Date.now() >= 1400 &&
              !isHostCoolingDown(QOBUZ_API_BASE) && !isHostUnreachable(QOBUZ_API_BASE)) {
     // Primary Qobuz track & alts were restricted (e.g. 505 SampleRestrictedByRightHolders);
@@ -2577,7 +2624,7 @@ function resolveMedia(track, prefFmt, intent, budgetMs) {
         nfDurMs, deadline
       );
       if (nfMedia) return finish(nfMedia);
-      if ((isAhead || deadline - Date.now() >= 1400) && deadline - Date.now() >= 900) {
+      if ((isAhead || deadline - Date.now() >= 1400) && deadline - Date.now() >= 900 && qijieyaBadUntil <= Date.now()) {
         var nfFb = fetchNeteaseOnce(
           nItem, METING_INSTANCES[1],
           wantLossless ? neteaseLosslessBr(METING_INSTANCES[1]) : '320',
@@ -2650,6 +2697,9 @@ myspoti.provide('status', function () {
   if (nOn) return { live: true };
   if (qOn) {
     if (qobuzDirectCreds()) return { live: true };
+    if (isProxyUnauth()) {
+      return { live: false, detail: 'qbz-mirror Qobuz session expired (UserUnauthenticated)' };
+    }
     try {
       var r = qbzCall('/health', { timeout: 3000 });
       if (r && r.status === 200) {

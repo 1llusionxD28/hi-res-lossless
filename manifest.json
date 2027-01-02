@@ -2,7 +2,7 @@
   "id": "com.ullujan.multisource",
   "name": "Aster",
   "version": "4.3.0",
-  "versionCode": 40307,
+  "versionCode": 40308,
   "apiVersion": 1,
   "author": "Ullujan @1llusionxD",
   "description": "Fast NetEase-first and Qobuz fallback streaming and downloads, prioritizing 24-bit Hi-Res lossless with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
@@ -19,7 +19,7 @@
   "main": "main.js",
   "icon": "aster-logo.png",
   "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-  "whatsNew": "v4.3.0 (build 40307): Removed old cached icon.png and switched to a fresh 256x256 (~91 KB) aster-logo.png URL so the new Aster logo shows up immediately in the extension store before downloading as well as after installing. Includes qbz-mirror.fly.dev and injahow-first Meting fixes.",
+  "whatsNew": "v4.3.0 (build 40308): Detects qbz-mirror.fly.dev UserUnauthenticated (30s sample outage) immediately and bypasses it for 60s so NetEase gets the full 4.6s budget without wasting 3-4s on dead Qobuz retries (and auto-resumes 24-bit/192kHz Hi-Res once qbz-mirror logs back in). Also bypasses api.qijieya.cn for 120s on PHP error HTML and keeps music.163.com un-bypassed during Qobuz auth outages.",
   "actions": [
     {
       "name": "lyrics.provide",
