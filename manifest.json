@@ -1,11 +1,11 @@
 {
   "id": "com.ullujan.multisource",
   "name": "Aster",
-  "version": "4.3.4",
-  "versionCode": 40312,
+  "version": "4.3.5",
+  "versionCode": 40313,
   "apiVersion": 1,
   "author": "Ullujan @1llusionxD",
-  "description": "Fast NetEase-first lossless FLAC (ncm.squid.wtf) & ARCOD 24-bit/192 kHz Hi-Res FLAC streaming and downloads, prioritizing verified 24-bit Hi-Res first with automatic 16-bit FLAC and 320 kbps fallback, plus synced lyrics.",
+  "description": "Multi-source lossless FLAC streaming and downloads up to 24-bit/192 kHz Hi-Res, with header verification, automatic 16-bit FLAC and 320 kbps MP3 fallback, and synced lyrics.",
   "category": "playback",
   "tags": [
     "netease",
@@ -20,7 +20,7 @@
   "main": "main.js",
   "icon": "aster-logo.png",
   "homepage": "https://github.com/1llusionxD28/hi-res-lossless",
-  "whatsNew": "v4.3.4 (build 40312): Fix manifest validation error blocking updates and reinstalls by shortening the lyrics.provide action description to fit Revera/Orpheon's 80-character limit. Keeps ncm.squid.wtf/api lossless & 24-bit FLAC, ARCOD 24-bit/192 kHz Hi-Res FLAC, and Qobuz disabled by default.",
+  "whatsNew": "v4.3.5 (build 40313): Simplified extension description to list only audio and feature specs.",
   "actions": [
     {
       "name": "lyrics.provide",
